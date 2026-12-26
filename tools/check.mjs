@@ -1,7 +1,7 @@
 // Runs the project's checks. Usage: check.mjs fast | full [--group NAME] | jobs
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { changedFiles, isMain, root } from "./lib.mjs";
 
 const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
@@ -10,18 +10,6 @@ const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
 /** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
 const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";
 const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
-const verify = [
-  "cargo",
-  "verus",
-  "verify",
-  "--locked",
-  "--check-toolchain",
-  "--fwd-verus-args-to",
-  "roots",
-  "--",
-  "--no-cheating",
-];
-const focus = ["cargo", "verus", "focus", "--locked", "--check-toolchain", "--", "--no-cheating"];
 
 /**
  * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean }} Check
@@ -164,8 +152,8 @@ export const CHECKS = [
     name: "proof",
     group: "proof",
     files: RUST,
-    run: verify,
-    quick: focus,
+    run: ["node", "tools/proofs.mjs"],
+    quick: ["node", "tools/proofs.mjs", "--quick"],
     fix: "Correct the code. Weakening the contract needs approval",
   },
 ];
@@ -193,15 +181,6 @@ export const tail = (log, most = 34) =>
     .map((line) => line.slice(0, 300))
     .join("\n");
 
-/** Verus sets this path to its own solver too late for Cargo, which then rebuilds everything on each run. */
-function bundledSolver() {
-  const exe = process.platform === "win32" ? ".exe" : "";
-  const folder = (process.env.PATH ?? "")
-    .split(delimiter)
-    .find((entry) => existsSync(join(entry, `cargo-verus${exe}`)));
-  return join(folder ?? "", `z3${exe}`);
-}
-
 /** @param {string[]} args */
 function main([mode, flag, group]) {
   if (mode === "jobs") {
@@ -224,19 +203,11 @@ function main([mode, flag, group]) {
   }
 
   const started = Date.now();
-  const target = join(root, "target");
   mkdirSync(join(root, ".logs"), { recursive: true });
   for (const { name, run: complete, quick, fix } of selected) {
     const run = mode === "fast" && quick ? quick : complete;
     const env = { ...process.env };
     const [command = "", ...args] = run;
-    if (name === "proof") {
-      const folder = join(target, `proof-${mode}`);
-      env.CARGO_TARGET_DIR = folder;
-      // A cached proof can hide a failure, so the full check always starts clean (PRF-1).
-      if (mode === "full") rmSync(folder, { recursive: true, force: true });
-      else env.VERUS_Z3_PATH ??= bundledSolver();
-    }
     const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
     const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;
     writeFileSync(join(root, ".logs", `${name}.log`), log);

@@ -1,0 +1,12 @@
+{
+  "name": "bellrope-skeleton",
+  "main": "build/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node ../../tools/worker.mjs build" },
+  "secrets": { "required": ["ALERT_SECRET"] },
+  "durable_objects": { "bindings": [{ "name": "ALERTS", "class_name": "Alerts" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alerts"] }],
+  "observability": { "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } }
+}

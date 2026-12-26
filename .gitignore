@@ -5,3 +5,4 @@ node_modules/
 .dev.vars
 .env
 mise.local.toml
+crates/cloudflare/build/

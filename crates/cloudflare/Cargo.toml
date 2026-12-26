@@ -16,6 +16,12 @@ test-faults = []
 [dependencies]
 bellrope-core = { path = "../core" }
 
+[dev-dependencies]
+# Quint Connect's macros expect anyhow by name.
+anyhow = "=1.0.105"
+quint-connect = "=0.1.2"
+serde = { version = "=1.0.230", features = ["derive"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 worker = "=0.10.0"
 

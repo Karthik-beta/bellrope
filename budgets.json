@@ -1,0 +1,12 @@
+{
+  "$comment": "Every limit the checks enforce (DOC-5). Lowering or raising one is a protected change.",
+  "proof": {
+    "minimumVerified": 23,
+    "solverUnitsPerFunction": 200000,
+    "solverSeconds": 10
+  },
+  "agents": { "instructionLines": 100 },
+  "worker": { "cpuMilliseconds": 10 },
+  "coverage": { "corePercent": 80 },
+  "check": { "ciMinutes": 15 }
+}
