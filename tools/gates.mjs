@@ -48,7 +48,7 @@ function reject(example, start) {
     const before = existsSync(path) ? readFileSync(path, "utf8") : "";
     if (find && !before.includes(find)) return `${rule}: ${file} no longer has the text that this example replaces`;
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, find ? before.replace(find, () => put ?? "") : `${before}\n${add}\n`);
+    writeFileSync(path, find ? before.replaceAll(find, () => put ?? "") : `${before}\n${add}\n`);
     inCopy("add", "--all");
   }
   if (message) inCopy("commit", "--quiet", "--allow-empty", "--message", message);

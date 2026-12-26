@@ -102,6 +102,7 @@ if (isMain(import.meta.url)) {
     /** @type {{ advisories: Record<string, { module_name: string, title: string, severity: string, patched_versions: string }> }} */ (
       pnpm("audit", "--json")
     );
+  if (!audit.advisories) throw new Error(`pnpm audit gave no answer: ${JSON.stringify(audit)}`);
   const problems = [
     ...bannedLicences(/** @type {Record<string, { name: string }[]>} */ (pnpm("licenses", "list", "--json"))),
     ...Object.values(audit.advisories).map(

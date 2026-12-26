@@ -5,7 +5,7 @@ const ADAPTER = "crates/cloudflare/src/journey.rs";
 const LOGIC = "count.saturating_add(1)";
 
 /**
- * `add` goes at the end of the file, or `find` is replaced by `put`. `message` commits the change with that message.
+ * `add` goes at the end of the file, or every `find` is replaced by `put`. `message` commits the change with that message.
  * @typedef {{ rule: string, check: string, expect: RegExp, file?: string, add?: string, find?: string, put?: string, message?: string }} Case
  * @type {Case[]}
  */
@@ -82,8 +82,8 @@ export const CASES = [
     rule: "CI-5 vulnerable package",
     check: "supply",
     file: "pnpm-lock.yaml",
-    find: "      tar: 8.2.1",
-    put: "      tar: 7.5.24",
+    find: "8.2.1",
+    put: "7.5.24",
     expect: /tar: .*high/,
   },
   {
