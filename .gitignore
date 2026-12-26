@@ -5,3 +5,8 @@ node_modules/
 .dev.vars
 .env
 mise.local.toml
+crates/cloudflare/build/
+_apalache-out/
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/

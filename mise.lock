@@ -2,6 +2,23 @@
 
 lockfile_version = 5
 
+[[tools."aqua:WebAssembly/binaryen"]]
+version = "134.a"
+backend = "aqua:WebAssembly/binaryen"
+specifiers = ["134.a"]
+
+[tools."aqua:WebAssembly/binaryen"."platforms.linux-x64"]
+checksum = "sha256:1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd"
+checksum_source = "mise-versions"
+url = "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz"
+url_api = "https://api.github.com/repos/WebAssembly/binaryen/releases/assets/829253245"
+
+[tools."aqua:WebAssembly/binaryen"."platforms.windows-x64"]
+checksum = "sha256:ef0abc38c2ff255e767709ee8796597bfb728f3eb5715eed9041b6398ac7ed16"
+checksum_source = "mise-versions"
+url = "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-windows.tar.gz"
+url_api = "https://api.github.com/repos/WebAssembly/binaryen/releases/assets/829250050"
+
 [[tools."aqua:bnjbvr/cargo-machete"]]
 version = "0.10.1"
 backend = "aqua:bnjbvr/cargo-machete"
@@ -87,6 +104,72 @@ url = "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86
 url_api = "https://api.github.com/repos/zizmorcore/zizmor/releases/assets/780655954"
 provenance = "github-attestations"
 
+[[tools."cargo:worker-build"]]
+version = "0.10.0"
+backend = "cargo:worker-build"
+specifiers = ["0.10.0"]
+
+[[tools."github:apalache-mc/apalache"]]
+version = "0.62.4"
+backend = "github:apalache-mc/apalache"
+specifiers = ["0.62.4"]
+
+[tools."github:apalache-mc/apalache".options]
+asset_pattern = "apalache.tgz"
+version_prefix = "v"
+
+[tools."github:apalache-mc/apalache"."platforms.linux-x64"]
+checksum = "sha256:8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2"
+checksum_source = "mise-versions"
+url = "https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz"
+url_api = "https://api.github.com/repos/apalache-mc/apalache/releases/assets/633378609"
+
+[tools."github:apalache-mc/apalache"."platforms.windows-x64"]
+checksum = "sha256:8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2"
+checksum_source = "mise-versions"
+url = "https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz"
+url_api = "https://api.github.com/repos/apalache-mc/apalache/releases/assets/633378609"
+
+[[tools."github:quint-co/quint"]]
+version = "0.8.0"
+backend = "github:quint-co/quint"
+specifiers = ["0.8.0"]
+
+[tools."github:quint-co/quint".options]
+version_prefix = "evaluator/v"
+
+[tools."github:quint-co/quint"."platforms.linux-x64"]
+checksum = "sha256:774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51"
+checksum_source = "mise-versions"
+url = "https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/quint-co/quint/releases/assets/780422322"
+
+[tools."github:quint-co/quint"."platforms.windows-x64"]
+checksum = "sha256:fc15ed5776f1e3f140e3e6fa647d5ca9b017c62dce7a8435db709b192e3b1111"
+checksum_source = "mise-versions"
+url = "https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/quint-co/quint/releases/assets/780422530"
+
+[[tools."github:sourcefrog/cargo-mutants"]]
+version = "27.1.0"
+backend = "github:sourcefrog/cargo-mutants"
+specifiers = ["27.1.0"]
+
+[tools."github:sourcefrog/cargo-mutants".options]
+version_prefix = "v"
+
+[tools."github:sourcefrog/cargo-mutants"."platforms.linux-x64"]
+checksum = "sha256:dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e"
+checksum_source = "mise-versions"
+url = "https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/sourcefrog/cargo-mutants/releases/assets/436335520"
+
+[tools."github:sourcefrog/cargo-mutants"."platforms.windows-x64"]
+checksum = "sha256:2a2f00e47d4b458262a41501b0820aa26015fd35779903d2c8b30b2993f36791"
+checksum_source = "mise-versions"
+url = "https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/sourcefrog/cargo-mutants/releases/assets/436338014"
+
 [[tools."github:verus-lang/verus"]]
 version = "0.2026.12.20.7c69201"
 backend = "github:verus-lang/verus"
@@ -107,6 +190,36 @@ checksum = "sha256:0373944e284447ed43ad71d5d8bab454914e15152028d66a828d4f186f9b4
 checksum_source = "mise-versions"
 url = "https://github.com/verus-lang/verus/releases/download/release/0.2026.12.20.7c69201/verus-0.2026.12.20.7c69201-x86-win.zip"
 url_api = "https://api.github.com/repos/verus-lang/verus/releases/assets/913944888"
+
+[[tools."github:wasm-bindgen/wasm-bindgen"]]
+version = "0.2.131"
+backend = "github:wasm-bindgen/wasm-bindgen"
+specifiers = ["0.2.131"]
+
+[tools."github:wasm-bindgen/wasm-bindgen"."platforms.linux-x64"]
+checksum = "sha256:98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862"
+url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/assets/936568948"
+provenance = "github-attestations"
+
+[tools."github:wasm-bindgen/wasm-bindgen"."platforms.windows-x64"]
+checksum = "sha256:35616827d8492f35aaca103a83ef0fe8a8f6b09b0f3996b892a79b80e5aebae2"
+url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/assets/936568946"
+provenance = "github-attestations"
+
+[[tools.java]]
+version = "temurin-25.0.5+8.0.LTS"
+backend = "core:java"
+specifiers = ["temurin-25.0.5+8.0.LTS"]
+
+[tools.java."platforms.linux-x64"]
+checksum = "sha256:68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz"
+
+[tools.java."platforms.windows-x64"]
+checksum = "sha256:636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip"
 
 [[tools.node]]
 version = "26.15.1"

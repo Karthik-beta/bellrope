@@ -9,6 +9,9 @@ publish = false
 [dependencies]
 vstd = { version = "=0.0.0-2026-12-20-0236", default-features = false, features = ["alloc"] }
 
+[dev-dependencies]
+proptest = "=1.12.0"
+
 [package.metadata.verus]
 verify = true
 

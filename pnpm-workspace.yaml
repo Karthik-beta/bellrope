@@ -1,3 +1,5 @@
+# Packages whose install scripts may run. New ones stop the install until they are listed here (CI-3).
 allowBuilds:
   esbuild: false
+  protobufjs: false
   workerd: false

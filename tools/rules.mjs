@@ -1,7 +1,8 @@
 // Project rules that no standard tool covers: exact versions, lockfiles and the layout list.
 import { changedFiles, git, isMain, lines, read, report } from "./lib.mjs";
 
-const EXACT = /^=?\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$/;
+// Binaryen numbers its releases like 134.a, and Java adds the name of its builder.
+const EXACT = /^=?([a-z]+-)?\d+\.(\d+\.\d+|[a-z])([.+-][0-9A-Za-z.+-]+)?$/;
 
 /** Versions in a mise.toml or Cargo.toml that are not exact (TOOL-1).
  * @param {string} file
