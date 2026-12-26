@@ -8,7 +8,7 @@ const SOURCE = /^docs\/.+\.md$/;
 
 /** docs/decisions/0001-x.md becomes decisions-0001-x, because wiki pages have no folders.
  * @param {string} file */
-export const pageName = (file) =>
+const pageName = (file) =>
   file
     .replace(/^docs\//, "")
     .replace(/\.md$/, "")

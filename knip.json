@@ -2,6 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["tools/*.mjs", "tests/**/*.{ts,mjs}"],
   "project": ["tools/**/*.mjs", "tests/**/*.{ts,mjs}"],
-  "includeEntryExports": false,
+  "includeEntryExports": true,
   "ignoreDependencies": ["@informalsystems/quint", "wrangler", "oxfmt", "oxlint", "oxlint-tsgolint"]
 }

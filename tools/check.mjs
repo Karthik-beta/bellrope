@@ -1,4 +1,4 @@
-// Runs the project's checks. Usage: check.mjs fast | full [--group NAME] | jobs
+// Runs the project's checks. Usage: check.mjs fast | full [--group NAME] | only NAME | jobs
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { quintEnvironment } from "./model.mjs";
 
 const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
+const GATED = /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|budgets\.json)/;
 const MODEL = /^(spec|crates)\/|^package\.json$/;
 const JOURNEY = /^(crates|tests\/skeleton)\/|^(package\.json|Cargo\.)/;
 const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
@@ -79,7 +80,18 @@ export const CHECKS = [
     name: "unit",
     group: "rust",
     files: RUST,
-    run: ["cargo", "nextest", "run", "--locked", "--workspace", "--retries", "0", "--status-level", "fail"],
+    run: [
+      "cargo",
+      "nextest",
+      "run",
+      "--locked",
+      "--workspace",
+      "--retries",
+      "0",
+      "--no-fail-fast",
+      "--status-level",
+      "fail",
+    ],
     packages: true,
     env: quintEnvironment,
     fix: "Correct the code, or the test if the behaviour was meant to change",
@@ -181,6 +193,24 @@ export const CHECKS = [
     fix: "Add a test that fails for the change shown",
   },
   {
+    name: "gates",
+    group: "gates",
+    files: GATED,
+    slow: true,
+    packages: true,
+    run: ["node", "tools/gates.mjs", "--quick"],
+    fix: "Repair the check that accepted a broken example. Don't remove the example",
+  },
+  {
+    name: "gates-slow",
+    group: "gates-slow",
+    files: GATED,
+    slow: true,
+    packages: true,
+    run: ["node", "tools/gates.mjs", "--slow"],
+    fix: "Repair the check that accepted a broken example. Don't remove the example",
+  },
+  {
     name: "proof",
     group: "proof",
     files: RUST,
@@ -228,18 +258,20 @@ function main([mode, flag, group]) {
     const chosen = CHECKS.filter((check) => check.group === group);
     const needsPackages = chosen.some((check) => check.packages);
     selected = CHECKS.filter((check) => check.group === group || (needsPackages && check.name === "packages"));
+  } else if (mode === "only") {
+    selected = CHECKS.filter((check) => check.name === flag);
   } else if (mode !== "full" || flag) {
     selected = [];
   }
   if (!selected.length) {
-    console.error("Usage: check.mjs fast | full [--group NAME] | jobs");
+    console.error("Usage: check.mjs fast | full [--group NAME] | only NAME | jobs");
     process.exit(2);
   }
 
   const started = Date.now();
   mkdirSync(join(root, ".logs"), { recursive: true });
   for (const { name, run: complete, quick, fix, env: extra } of selected) {
-    const run = mode === "fast" && quick ? quick : complete;
+    const run = mode !== "full" && quick ? quick : complete;
     const env = { ...process.env, ...extra?.() };
     const [command = "", ...args] = run;
     const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });

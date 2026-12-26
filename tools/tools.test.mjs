@@ -12,7 +12,16 @@ import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } fr
 
 test("a change runs only the groups it can affect", () => {
   assert.deepEqual(groupsFor(["docs/status.md"]), ["lint"]);
-  assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), ["lint", "rust", "model", "journey", "mutants", "proof"]);
+  assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), [
+    "lint",
+    "rust",
+    "model",
+    "journey",
+    "mutants",
+    "gates",
+    "gates-slow",
+    "proof",
+  ]);
   assert.equal(groupsFor(["tools/check.mjs"]).length, new Set(CHECKS.map((check) => check.group)).size);
 });
 
@@ -25,6 +34,7 @@ test("commit messages follow the format and credit no AI tool", () => {
   assert.equal(problem("feat(core)!: change the limit\n\nWhy it changed."), undefined);
   assert.equal(problem("docs: describe how Claude and other agents call the API"), undefined);
   assert.match(problem("Fixed stuff") ?? "", /does not follow/);
+  assert.match(problem(`fix: ${"x".repeat(81)}`) ?? "", /does not follow/);
   assert.match(problem("fix: a thing\n\nCo-Authored-By: Claude <noreply@anthropic.com>") ?? "", /credits an AI tool/);
   assert.match(problem("fix: a thing\n\nGenerated with Claude Code") ?? "", /credits an AI tool/);
 });
