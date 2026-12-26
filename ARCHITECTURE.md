@@ -13,8 +13,8 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | `fuzz/` | Fuzzing targets, run each night. A workspace of its own, because it needs a nightly compiler |
 | `tools/` | Small scripts used by the tasks in `mise.toml` |
 | `docs/` | Requirements, status and other documents. Copied to the wiki after each merge |
-| `docs/decisions/` | Records of decisions. Added in milestone 6 |
-| `docs/guides/` | Recipes for common jobs. Added in milestone 5 |
+| `docs/decisions/` | Records of decisions |
+| `docs/guides/` | Recipes for common jobs, choices already made and the style guide |
 | `.clusterfuzzlite/` | How CI builds the fuzzing targets |
 | `.devcontainer/` | The Linux environment that CI and contributors share |
 | `.github/` | CI, labels and templates |

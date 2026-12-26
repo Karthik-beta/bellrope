@@ -42,6 +42,18 @@ run = "node tools/check.mjs full"
 description = "Check only what changed"
 run = "node tools/check.mjs fast"
 
+[tasks."check:one"]
+description = "Run one check by its name: mise run check:one -- unit"
+run = "node tools/check.mjs only"
+
+[tasks.prove]
+description = "Prove the core, without proving Verus's own library again"
+run = "node tools/proofs.mjs --quick"
+
+[tasks.find]
+description = "Find a requirement, decision, threat, failure or proof by its code, or by words"
+run = "node tools/find.mjs"
+
 [tasks.deploy]
 description = "Deploy the skeleton to Cloudflare"
 run = "node tools/worker.mjs deploy"

@@ -4,6 +4,9 @@ import { dependencyProblems, missingLints, outsideUses } from "./architecture.mj
 import { CHECKS, groupsFor, tail } from "./check.mjs";
 import { problem } from "./commits.mjs";
 import { mismatches, pins } from "./doctor.mjs";
+import { brokenLinks, codeProblems, rewritten, wrongCommands } from "./documents.mjs";
+import { index, search } from "./find.mjs";
+import { changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
@@ -164,4 +167,61 @@ test("mutation testing sees the core as ordinary Rust", () => {
   const plain = withoutProofs(read("crates/core/src/lib.rs"));
   assert.match(plain, /pub fn next_count\(count: u32, limit: u32\) -> u32\n\{/);
   assert.doesNotMatch(plain, /verus!|ensures|==>/);
+});
+
+test("a removed or skipped test needs a reason", () => {
+  assert.deepEqual(testNames("#[test]\nfn kept() {}\n\n#[test]\n#[ignore]\nfn skipped() {}\n\nfn helper() {}"), [
+    "kept",
+  ]);
+  assert.deepEqual(testNames('test("runs", () => {});\ntest("rests", { skip: true }, () => {});'), ["runs"]);
+  assert.equal(lostTests(["a", "b"], ["a"], "fix: x").length, 1);
+  assert.equal(lostTests(["b"], [], "test: x\n\nRemoved-test: b, #12").length, 1);
+  assert.deepEqual(lostTests(["b"], [], "test: x\n\nRemoved-test: b, #12 covered by a"), []);
+});
+
+test("protected paths and changed contracts must be named", () => {
+  assert.deepEqual(protectedIn(["tools/x.mjs", "README.md", "spec/alert.qnt"]), ["spec/", "tools/"]);
+  const core = read("crates/core/src/lib.rs");
+  assert.deepEqual(changedContracts(core, core), []);
+  assert.deepEqual(changedContracts(core, core.replace("next <= limit,", "")), ["next_count"]);
+  assert.deepEqual(changedContracts(core, core.replace("decision.alert is None,", "true,")), ["decide"]);
+  assert.deepEqual(changedContracts(core, core.replace("count.saturating_add(1)", "count")), []);
+  assert.equal(unmentioned("Changes tools/ only", ["tools/", "spec/"], ["decide"]).length, 2);
+});
+
+/** @param {string} path */
+const load = (path) => (path === "docs/b.md" ? "# A title" : undefined);
+
+test("documents point at things that exist", () => {
+  assert.deepEqual(brokenLinks("docs/a.md", "[b](b.md#a-title) [web](https://example.com) `[x](y)`", load), []);
+  assert.equal(brokenLinks("docs/a.md", "[b](b.md#other) [c](c.md)", load).length, 2);
+  assert.equal(codeProblems([["PROOFS.md", "| PROOF-1 | x |\n| PROOF-1 | y |"]], [["a.md", "PROOF-2"]]).length, 2);
+  assert.equal(
+    wrongCommands("a.md", "mise run nothing, mise run check:one -- unit", ["check:one"], ["unit"]).length,
+    1,
+  );
+  const accepted = "**Status:** Accepted\n\n## Decision\n\nOne\n\n## Reason\n";
+  assert.equal(rewritten("a.md", accepted, accepted.replace("One", "Two")).length, 1);
+  assert.deepEqual(rewritten("a.md", accepted.replace("Accepted", "Proposed"), "anything"), []);
+});
+
+test("a vague request leads to the right place", () => {
+  /** @type {[string, string][]} */
+  const requests = [
+    ["the timer fires twice and counts again", "SKL-4"],
+    ["my alert got lost after restart", "SKL-2"],
+    ["make ci quicker", "CHK-7"],
+    ["someone put a password in the repo", "THR-2"],
+    ["add a rust crate", "Add a dependency"],
+    ["worker is too slow cpu", "SKL-5"],
+    ["proof takes forever", "PRF-4"],
+    ["undo the last deploy", "SKL-9"],
+    ["ci broke fix it", "Repair CI"],
+    ["check the licences of npm stuff", "CI-5"],
+  ];
+  const all = index();
+  const missed = requests.filter(
+    ([request, code]) => !search(request, all).some((entry) => entry.code === code || entry.text === code),
+  );
+  assert.deepEqual(missed, []);
 });

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: If you use Bellrope in your work, please cite it.
+title: Bellrope
+type: software
+authors:
+  - alias: Karthik-beta
+    name: Karthik
+repository-code: https://github.com/Karthik-beta/bellrope
+license:
+  - MIT
+  - Apache-2.0

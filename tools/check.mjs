@@ -49,6 +49,18 @@ export const CHECKS = [
   },
   { name: "spelling", group: "lint", run: ["typos"], fix: "Run: typos --write-changes" },
   {
+    name: "documents",
+    group: "lint",
+    run: ["node", "tools/documents.mjs"],
+    fix: "Correct the link, code or command shown",
+  },
+  {
+    name: "honesty",
+    group: "lint",
+    run: ["node", "tools/honesty.mjs"],
+    fix: "Restore the test or give the reason. For the pull request's text, run: node tools/honesty.mjs list",
+  },
+  {
     name: "ci-security",
     group: "lint",
     files: /^\.github\//,
