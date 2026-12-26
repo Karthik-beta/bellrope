@@ -11,7 +11,7 @@ pub fn next_count(count: u32, limit: u32) -> (next: u32)
         count < limit ==> next == count + 1,
         count >= limit ==> next == limit,
 {
-    if count < limit { count + 1 } else { limit }
+    if count <= limit { count + 1 } else { limit }
 }
 
 } // verus!
