@@ -1,0 +1,90 @@
+// Runs the project's checks. Usage: check.mjs fast | full [--group NAME] | jobs
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { changedFiles, root } from "./lib.mjs";
+
+const RUST = /^(crates\/|Cargo\.)/;
+const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
+const verify = ["cargo", "verus", "verify", "--locked", "--check-toolchain", "--fwd-verus-args-to", "roots", "--", "--no-cheating"];
+const focus = ["cargo", "verus", "focus", "--locked", "--check-toolchain", "--", "--no-cheating"];
+
+/**
+ * `files` limits a check to matching changes. Without it, the check always runs.
+ * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
+ */
+export const CHECKS = [
+  { name: "rules", group: "lint", run: ["node", "tools/rules.mjs"], fix: "Correct each line listed above" },
+  { name: "commits", group: "lint", run: ["node", "tools/commits.mjs"], fix: "Reword the commit: git commit --amend, or git rebase" },
+  { name: "tools", group: "lint", files: /^(mise\.|Cargo\.|crates\/)/, run: ["node", "tools/doctor.mjs"], fix: "Run: mise run setup" },
+  { name: "self-tests", group: "lint", files: /^(tools|\.github)\//, run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"], fix: "Correct the script, not its test" },
+  { name: "spelling", group: "lint", run: ["typos"], fix: "Run: typos --write-changes" },
+  { name: "ci-security", group: "lint", files: /^\.github\//, run: ["zizmor", "--offline", "--quiet", ".github"], fix: "Follow the advice for each finding" },
+  { name: "format", group: "lint", files: RUST, run: ["cargo", "fmt", "--all", "--check"], fix: "Run: cargo fmt --all" },
+  { name: "lint", group: "rust", files: RUST, run: ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"], fix: "Correct the code at the line shown" },
+  { name: "unit", group: "rust", files: RUST, run: ["cargo", "test", "--locked", "--workspace", "--quiet"], fix: "Correct the code, or the test if the behaviour was meant to change" },
+  { name: "wasm", group: "rust", files: RUST, slow: true, run: ["cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown", "-p", "bellrope-core"], fix: "The core must build without Verus and without system access" },
+  { name: "proof", group: "proof", files: RUST, run: verify, quick: focus, fix: "Correct the code. Weakening the contract needs approval" },
+];
+
+const applies = (check, changed) => !check.files || changed.some((file) => check.files.test(file) || SHARED.test(file));
+
+/** Groups that CI must run for these files. Changes to shared tooling run everything. */
+export const groupsFor = (changed) => [...new Set(CHECKS.filter((check) => applies(check, changed)).map((check) => check.group))];
+
+/** The end of a long log, short enough that a whole failure stays within 40 lines. */
+export const tail = (log, most = 34) => log.trimEnd().split("\n").slice(-most).map((line) => line.slice(0, 300)).join("\n");
+
+/** Verus sets this path to its own solver too late for Cargo, which then rebuilds everything on each run. */
+function bundledSolver() {
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const folder = process.env.PATH.split(delimiter).find((entry) => existsSync(join(entry, `cargo-verus${exe}`)));
+  return join(folder ?? "", `z3${exe}`);
+}
+
+function main([mode, flag, group]) {
+  if (mode === "jobs") {
+    const all = [...new Set(CHECKS.map((check) => check.group))];
+    return console.log(JSON.stringify(process.env.CHECK_ALL === "true" ? all : groupsFor(changedFiles())));
+  }
+  let selected = CHECKS;
+  if (mode === "fast") {
+    const changed = changedFiles();
+    selected = CHECKS.filter((check) => !check.slow && applies(check, changed));
+  } else if (mode === "full" && flag === "--group") {
+    selected = CHECKS.filter((check) => check.group === group);
+  } else if (mode !== "full" || flag) {
+    selected = [];
+  }
+  if (!selected.length) {
+    console.error("Usage: check.mjs fast | full [--group NAME] | jobs");
+    process.exit(2);
+  }
+
+  const started = Date.now();
+  const target = join(root, "target");
+  mkdirSync(join(root, ".logs"), { recursive: true });
+  for (const { name, run: complete, quick, fix } of selected) {
+    const run = mode === "fast" && quick ? quick : complete;
+    const env = { ...process.env };
+    if (name === "proof") {
+      env.CARGO_TARGET_DIR = join(target, `proof-${mode}`);
+      // A cached proof can hide a failure, so the full check always starts clean (PRF-1).
+      if (mode === "full") rmSync(env.CARGO_TARGET_DIR, { recursive: true, force: true });
+      else env.VERUS_Z3_PATH ??= bundledSolver();
+    }
+    const result = spawnSync(run[0], run.slice(1), { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
+    const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;
+    writeFileSync(join(root, ".logs", `${name}.log`), log);
+    if (result.status !== 0) {
+      console.error(`FAILED ${name}: ${run.join(" ")}\n${tail(log)}\nFix: ${fix}\nFull log: .logs/${name}.log`);
+      process.exit(1);
+    }
+  }
+  const left = CHECKS.filter((check) => !selected.includes(check)).map((check) => check.name);
+  const rest = left.length ? `. Not run, left for CI: ${left.join(", ")}` : "";
+  console.log(`Passed in ${((Date.now() - started) / 1000).toFixed(1)} s: ${selected.map((check) => check.name).join(", ")}${rest}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

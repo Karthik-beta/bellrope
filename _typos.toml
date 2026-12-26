@@ -1,0 +1,3 @@
+# THR is the code for threats (DOC-8)
+[default.extend-words]
+THR = "THR"

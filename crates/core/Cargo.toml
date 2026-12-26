@@ -1,0 +1,16 @@
+[package]
+name = "bellrope-core"
+description = "The verified core of Bellrope"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+vstd = "=0.0.0-2026-12-20-0236"
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
