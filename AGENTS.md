@@ -34,7 +34,7 @@ Ask one question, with options and your recommendation, only when the answer cha
 1. Write the test or the contract first, and see it fail.
 2. Make the smallest change that passes.
 3. Run `mise run check:fast`. It checks what you changed.
-4. Open a small pull request that links its issue. CI runs the full check, and only that result counts.
+4. Open a small pull request that links its issue and shows the change running. More than 400 changed lines need a reason. CI runs the full check, and only that result counts.
 5. If CI fails on a finished change, repair it once. If it fails again, stop and report.
 
 An agent's session can't edit protected paths. The maintainer opens them by starting it with `BELLROPE_UNLOCK=1`.
