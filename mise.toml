@@ -3,6 +3,8 @@ min_version = "2026.12.19"
 
 [settings]
 lockfile_platforms = ["linux-x64", "windows-x64"]
+# Setup installs system libraries before the tools, so tasks must not install tools first.
+task.run_auto_install = false
 
 [tool_config]
 locked = true
