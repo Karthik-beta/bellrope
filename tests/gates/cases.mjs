@@ -66,7 +66,7 @@ export const CASES = [
     rule: "DOC-6 misspelling",
     check: "spelling",
     file: "README.md",
-    add: `This is ${"rec"}ieved.`,
+    add: ["This is rec", "ieved."].join(""),
     expect: /received/,
   },
   {
