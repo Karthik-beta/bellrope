@@ -69,3 +69,28 @@ An accepted decision is never rewritten. Write a new record, and mark the old on
 3. Fix the code, not the check.
 
 **Done when** the second run passes. If it fails, stop, and post what you know in the issue.
+
+## Review an important change
+
+Do this for the core, contracts, the model, security and the checks themselves. Skip it for typos and routine updates.
+
+1. Start a fresh session. Give it the issue and the diff, and not your own conclusions.
+2. Ask for wrong behaviour, differences from the requirement, and security problems, each with an example that shows it.
+3. List every finding in the pull request, and how it was settled.
+
+This is a check and not an approval. **Done when** no finding is left without an answer.
+
+## Work on two things at once
+
+1. Give each session its own issue, branch, pull request and folder: `git worktree add ../bellrope-NAME -b fix/NAME origin/main`.
+2. Never split work that touches the same files.
+3. Remove the folder when its pull request is merged: `git worktree remove ../bellrope-NAME`.
+
+**Done when** each pull request passes on its own.
+
+## Clean up each week
+
+1. Look for duplicate code, weak patterns, documents that are no longer true, and rules that never helped.
+2. Change one kind of thing in each pull request.
+
+**Done when** the small pull requests are open, or `docs/status.md` says that nothing was needed.
