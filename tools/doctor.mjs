@@ -42,17 +42,18 @@ export function mismatches(wanted, installed, vstd) {
 /** Tools whose version command isn't "NAME --version". */
 const VERSION = new Map([
   ["rust", ["rustc", "--version"]],
-  ["binaryen", ["wasm-opt", "--version"]],
+  ["cargo-llvm-cov", ["cargo", "llvm-cov", "--version"]],
   ["cargo-mutants", ["cargo", "mutants", "--version"]],
 ]);
 
 /**
- * What a tool says about its version. Two tools can't be asked, so their folder names tell it.
+ * What a tool says about its version. Three can't be asked, or answer differently on Linux, so their folder names tell it.
  * @param {string} name
  */
 function ask(name) {
   const windows = process.platform === "win32";
   if (name === "quint") return locate(windows ? "quint_evaluator.exe" : "quint_evaluator");
+  if (name === "binaryen") return locate(windows ? "wasm-opt.exe" : "wasm-opt");
   if (name === "apalache") return locate(windows ? "apalache-mc.bat" : "apalache-mc");
   const [command = "", ...args] = VERSION.get(name) ?? [name, "--version"];
   return spawnSync(command, args, { encoding: "utf8" }).stdout ?? "";
