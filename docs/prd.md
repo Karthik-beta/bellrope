@@ -220,11 +220,11 @@ These cover scripts and tests only. No interface framework is chosen in Phase 0.
 | SKL-2 | Save the fake alert in a Durable Object before replying | The alert is still there after a forced restart |
 | SKL-3 | Set a ten-second timer that calls the verified function and writes a log line | The log shows the alert’s ID and the new count |
 | SKL-4 | Handle a repeated timer safely | Running the same timer twice changes the count once |
-| SKL-5 | Stay within the free plan’s 10 ms of CPU time per request | The slowest of 100 deployed requests is under 10 ms |
+| SKL-5 | Stay within the free plan’s 10 ms of CPU time, measured separately for the Worker, the Durable Object and the timer. Read the times from Cloudflare’s stored logs, because the live log drops entries | For 100 deployed requests, every call has a log entry and the slowest of each kind is under 10 ms. So is the first request after a quiet period long enough for the Durable Object to stop |
 | SKL-6 | Run the same journey locally in Cloudflare’s runtime | It is part of the full check |
 | SKL-7 | Keep all Cloudflare settings in code, with a command that removes everything | Removing and redeploying needs no dashboard steps |
-| SKL-8 | Write structured logs with alert ID, event, step and version | No personal data or secret appears in a log |
-| SKL-9 | Return to the previous deployed version with one command. Cloudflare refuses this after a change to the list of Durable Object classes, so the guide says what to do then | A bad version is deployed and rolled back in a test, and an alert saved before the rollback can still be read |
+| SKL-8 | Write structured logs with alert ID, event, step and version. Turn off Cloudflare’s automatic request logs (`invocation_logs`), which record the caller’s IP address and approximate location. They may be on only in a test deployment that measures CPU time (SKL-5) | No personal data or secret appears in a log, including the logs Cloudflare writes itself. A test deployment that measures CPU time receives only made-up alerts |
+| SKL-9 | Return to the previous deployed version with one command. Cloudflare refuses this after a change to the list of Durable Object classes, so the guide says what to do then | A bad version is deployed and rolled back in a test, and an alert saved before the rollback can still be read. So can an alert saved while the old and new versions run side by side |
 
 ### Agent environment
 
@@ -377,7 +377,7 @@ The wiki, Discussions and milestones are GitHub’s own features, set up in the 
 | DOC-1 | Keep this document in the repository as `docs/prd.md` | `AGENTS.md` links to it |
 | DOC-2 | Write architecture decision records (ADRs), numbered from ADR-0001, for language and proofs, architecture rules, tooling, and licence | Each gives its status, date, context, options, choice, reason and consequences |
 | DOC-3 | Write a first threat model | It covers fake alerts, leaked secrets, a malicious dependency and a misled agent |
-| DOC-4 | Write a first list of failures: crash, repeated timer, lost timer, full storage, Cloudflare outage | Each has an expected behaviour or an open question |
+| DOC-4 | Write a first list of failures: crash, repeated timer, lost timer, full storage, Cloudflare outage, and old and new versions running side by side after a deployment | Each has an expected behaviour or an open question |
 | DOC-5 | Keep all speed, size and time budgets in one file | The checks read their limits from it |
 | DOC-6 | Check spelling and links | A broken link fails the check |
 | DOC-7 | Write a short `ACKNOWLEDGMENTS.md` for the work that shaped Bellrope, and a CITATION.cff file so that others can cite Bellrope | Each entry says what it influenced, and nothing is listed only for show. GitHub shows “Cite this repository” |
@@ -432,7 +432,10 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 | Quint | Models (its model checkers also need Java, pinned the same way) | 0.35.1 |
 | quint-connect | Trace replay | 0.1.2 |
 | worker, worker-build | Rust on Workers | 0.10.0 |
+| wasm-bindgen | Connects Rust to the Workers runtime. Used by `worker-build` | 0.2.131 |
+| Binaryen | Makes the WebAssembly file smaller. Used by `worker-build` | 134.a |
 | Wrangler | Local runs and deployment | 4.177.0 |
+| Node.js | Runs Wrangler, which needs 22.19 or newer | 26.15.1 |
 | tsrs | Type checking | 7.1.0 |
 | TypeScript | Fallback | 7.1.2 |
 | Oxlint | Lint | 1.99.0 |
@@ -450,7 +453,7 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 | zizmor | CI security lint | 1.33.1 |
 | typos-cli | Spelling | 1.53.0 |
 
-**Version notes.** This Verus release asks for Rust 1.100.1 exactly, so the two are updated together. The `vstd` version carries the same date and should be its partner, but the pair has not been run together yet. Milestone 1 must confirm it. `worker` 0.10.0 came out on 25 December, so 0.9.0 is the fallback if it causes trouble.
+**Version notes.** This Verus release asks for Rust 1.100.1 exactly, so the two are updated together. Milestone 1 [confirmed that Verus, `vstd` and Rust work together](https://github.com/Karthik-beta/bellrope/issues/2#issuecomment-8088092849) at these versions. `worker` 0.10.0 came out on 25 December and worked in milestone 1, and 0.9.0 remains the fallback. `worker-build` downloads wasm-bindgen and Binaryen itself unless it is given a copy, so both are pinned here.
 
 **Known tool problems to design around**
 
@@ -458,8 +461,10 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 - `--no-cheating` [fails inside vstd when sent to every crate](https://github.com/Chelis-Lang/sail/pull/680), so send it to project crates only (PRF-2).
 - The flag [doesn’t reject axioms, uninterpreted specifications or weakened contracts](https://github.com/gregwebs/skills-sdlc/pull/8), so a separate scan is needed (PRF-3).
 - Claude Code’s shell sandbox runs on macOS, Linux and WSL2 only, and [its documentation says it isn’t a security boundary](https://code.claude.com/docs/en/sandboxing), so the agent works inside the dev container (AGT-3).
+- `wrangler dev` 4.177.0 stops on Windows when a Worker error includes a WebAssembly stack frame, with `ERR_INVALID_FILE_URL_PATH`. This was [seen in milestone 1](https://github.com/Karthik-beta/bellrope/issues/2#issuecomment-8088092849). Work moves to the dev container in milestone 2, where it hasn’t been tested.
+- After a deployment, Cloudflare runs the old and new versions side by side for a short time. In milestone 1, [two of 100 alerts were saved where the new version didn’t look](https://github.com/Karthik-beta/bellrope/issues/2#issuecomment-8093737100). A change to how alerts are addressed or stored needs a plan for this (SKL-9, DOC-4).
 
-These are reports by users or tool authors. The agent confirms each one before relying on it.
+The first four are reports by users or tool authors, and the agent confirms each one before relying on it. The last two were seen in this project.
 
 ## Order of work
 
@@ -472,6 +477,8 @@ The riskiest question comes first: can Verus-checked Rust run on Cloudflare with
 5. **Agent environment.** Instructions, hooks, permissions, rules against cheating and the broken examples for every gate. Covers AGT, CHT, CHK-6.
 6. **Safety and documents.** Supply chain, release dry run, threat model and decision records. Covers BDG and the rest of CI, COM and DOC.
 7. **Exit check, then the end-of-phase review.**
+
+**Milestone 1 result:** the path works, and [the evidence is in issue 2](https://github.com/Karthik-beta/bellrope/issues/2#issuecomment-8093894780). It met SKL-5 as first written: the slowest of 100 deployed requests used 9 ms. The request after a quiet period was added to SKL-5 later and hasn’t been measured, so milestone 4 covers it.
 
 **If milestone 1 fails,** stop. Report the cause and compare these options for Karthik: Kani in place of Verus, plain Rust with the proof kept in Quint, or a paid Cloudflare plan if only the CPU limit is missed.
 
@@ -586,3 +593,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.14 | 26 December 2026 | Six working patterns added (AGT-15 to AGT-20), AGENTS.md limit raised to 100 lines, and plan approval required for architecture and core behaviour | Approved by Karthik. Full document awaiting approval |
 | 0.15 | 26 December 2026 | Repository recorded, and Phase 0 cleared to start | Start approved by Karthik |
 | 0.16 | 26 December 2026 | Workspace moved to the D: drive, with milestone 1 run directly on Windows | D: drive only: decided by Karthik |
+| 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Approved by Karthik |
