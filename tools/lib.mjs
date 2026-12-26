@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const root = fileURLToPath(new URL("..", import.meta.url));
+/** @param {string} file */
 export const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+/** @param {string[]} args */
 export const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+/** @param {string} text */
 export const lines = (text) => text.split("\n").filter(Boolean);
 
 /** The commit this change starts from: given by CI, otherwise where it left main. */
@@ -22,7 +25,14 @@ export const changedFiles = () => [
   ]),
 ];
 
-/** Prints each problem and exits with a failure if there is one. */
+/** Whether this script was started directly, and not imported.
+ * @param {string} url */
+export const isMain = (url) => url === pathToFileURL(process.argv[1] ?? "").href;
+
+/**
+ * Prints each problem and exits with a failure if there is one.
+ * @param {string[]} problems
+ */
 export function report(problems) {
   for (const problem of problems) console.error(problem);
   if (problems.length) process.exitCode = 1;

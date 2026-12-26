@@ -15,6 +15,9 @@ rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy"
 "github:verus-lang/verus" = { version = "0.2026.12.20.7c69201", version_prefix = "release/", matching = "x86" }
 "aqua:crate-ci/typos" = "1.53.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
+"aqua:pnpm/pnpm" = "12.31.0"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
+"aqua:bnjbvr/cargo-machete" = "0.10.1"
 
 [tasks.setup]
 description = "Install every tool and the Git hooks"

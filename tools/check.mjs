@@ -2,51 +2,212 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { changedFiles, root } from "./lib.mjs";
+import { changedFiles, isMain, root } from "./lib.mjs";
 
-const RUST = /^(crates\/|Cargo\.)/;
+const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
+const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
+const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
+/** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
+const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";
 const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
-const verify = ["cargo", "verus", "verify", "--locked", "--check-toolchain", "--fwd-verus-args-to", "roots", "--", "--no-cheating"];
+const verify = [
+  "cargo",
+  "verus",
+  "verify",
+  "--locked",
+  "--check-toolchain",
+  "--fwd-verus-args-to",
+  "roots",
+  "--",
+  "--no-cheating",
+];
 const focus = ["cargo", "verus", "focus", "--locked", "--check-toolchain", "--", "--no-cheating"];
+
+/**
+ * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean }} Check
+ */
 
 /**
  * `files` limits a check to matching changes. Without it, the check always runs.
  * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
+ * @type {Check[]}
  */
 export const CHECKS = [
   { name: "rules", group: "lint", run: ["node", "tools/rules.mjs"], fix: "Correct each line listed above" },
-  { name: "commits", group: "lint", run: ["node", "tools/commits.mjs"], fix: "Reword the commit: git commit --amend, or git rebase" },
-  { name: "tools", group: "lint", files: /^(mise\.|Cargo\.|crates\/)/, run: ["node", "tools/doctor.mjs"], fix: "Run: mise run setup" },
-  { name: "self-tests", group: "lint", files: /^(tools|\.github)\//, run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"], fix: "Correct the script, not its test" },
+  {
+    name: "commits",
+    group: "lint",
+    run: ["node", "tools/commits.mjs"],
+    fix: "Reword the commit: git commit --amend, or git rebase",
+  },
+  {
+    name: "tools",
+    group: "lint",
+    files: /^(mise\.|Cargo\.|crates\/)/,
+    run: ["node", "tools/doctor.mjs"],
+    fix: "Run: mise run setup",
+  },
+  {
+    name: "self-tests",
+    group: "lint",
+    files: /^(tools|\.github)\//,
+    run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"],
+    fix: "Correct the script, not its test",
+  },
   { name: "spelling", group: "lint", run: ["typos"], fix: "Run: typos --write-changes" },
-  { name: "ci-security", group: "lint", files: /^\.github\//, run: ["zizmor", "--offline", "--quiet", ".github"], fix: "Follow the advice for each finding" },
-  { name: "format", group: "lint", files: RUST, run: ["cargo", "fmt", "--all", "--check"], fix: "Run: cargo fmt --all" },
-  { name: "lint", group: "rust", files: RUST, run: ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"], fix: "Correct the code at the line shown" },
-  { name: "unit", group: "rust", files: RUST, run: ["cargo", "test", "--locked", "--workspace", "--quiet"], fix: "Correct the code, or the test if the behaviour was meant to change" },
-  { name: "wasm", group: "rust", files: RUST, slow: true, run: ["cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown", "-p", "bellrope-core"], fix: "The core must build without Verus and without system access" },
-  { name: "proof", group: "proof", files: RUST, run: verify, quick: focus, fix: "Correct the code. Weakening the contract needs approval" },
+  {
+    name: "ci-security",
+    group: "lint",
+    files: /^\.github\//,
+    run: ["zizmor", "--offline", "--quiet", ".github"],
+    fix: "Follow the advice for each finding",
+  },
+  {
+    name: "format",
+    group: "lint",
+    files: RUST,
+    run: ["cargo", "fmt", "--all", "--check"],
+    fix: "Run: cargo fmt --all",
+  },
+  {
+    name: "lint",
+    group: "rust",
+    files: RUST,
+    run: ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"],
+    fix: "Correct the code at the line shown",
+  },
+  {
+    name: "unit",
+    group: "rust",
+    files: RUST,
+    run: ["cargo", "nextest", "run", "--locked", "--workspace", "--retries", "0", "--status-level", "fail"],
+    fix: "Correct the code, or the test if the behaviour was meant to change",
+  },
+  {
+    name: "architecture",
+    group: "rust",
+    files: RUST,
+    run: ["node", "tools/architecture.mjs"],
+    fix: "Move the code to the adapter. The core decides, and never acts",
+  },
+  {
+    name: "unused-crates",
+    group: "rust",
+    files: RUST,
+    run: ["cargo", "machete"],
+    fix: "Remove the dependency from Cargo.toml",
+  },
+  {
+    name: "wasm-lint",
+    group: "rust",
+    files: RUST,
+    slow: true,
+    run: [
+      "cargo",
+      "clippy",
+      "--locked",
+      "--target",
+      "wasm32-unknown-unknown",
+      "-p",
+      "bellrope-cloudflare",
+      "--all-features",
+      "--",
+      "-D",
+      "warnings",
+    ],
+    fix: "Correct the code at the line shown",
+  },
+  {
+    name: "wasm",
+    group: "rust",
+    files: RUST,
+    slow: true,
+    run: ["cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown", "-p", "bellrope-core"],
+    fix: "The core must build without Verus and without system access",
+  },
+  {
+    name: "packages",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+    fix: "Run: pnpm install, and commit pnpm-lock.yaml",
+  },
+  {
+    name: "types",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "exec", TYPES, "--project", "."],
+    fix: "Correct the types. Don't use any",
+  },
+  {
+    name: "script-lint",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "exec", "oxlint", "--deny-warnings"],
+    fix: "Follow the help text for each finding",
+  },
+  {
+    name: "script-format",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "exec", "oxfmt", "--check", ...FORMATTED],
+    fix: `Run: pnpm exec oxfmt ${FORMATTED.join(" ")}`,
+  },
+  {
+    name: "unused-scripts",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "exec", "knip"],
+    fix: "Remove the unused file, export or package",
+  },
+  {
+    name: "proof",
+    group: "proof",
+    files: RUST,
+    run: verify,
+    quick: focus,
+    fix: "Correct the code. Weakening the contract needs approval",
+  },
 ];
 
-const applies = (check, changed) => !check.files || changed.some((file) => check.files.test(file) || SHARED.test(file));
+/**
+ * @param {Check} check
+ * @param {string[]} changed
+ */
+const applies = (check, changed) =>
+  !check.files || changed.some((file) => check.files?.test(file) || SHARED.test(file));
 
-/** Groups that CI must run for these files. Changes to shared tooling run everything. */
-export const groupsFor = (changed) => [...new Set(CHECKS.filter((check) => applies(check, changed)).map((check) => check.group))];
+/** Groups that CI must run for these files. Changes to shared tooling run everything.
+ * @param {string[]} changed */
+export const groupsFor = (changed) => [
+  ...new Set(CHECKS.filter((check) => applies(check, changed)).map((check) => check.group)),
+];
 
-/** The end of a long log, short enough that a whole failure stays within 40 lines. */
-export const tail = (log, most = 34) => log.trimEnd().split("\n").slice(-most).map((line) => line.slice(0, 300)).join("\n");
+/** The end of a long log, short enough that a whole failure stays within 40 lines.
+ * @param {string} log */
+export const tail = (log, most = 34) =>
+  log
+    .trimEnd()
+    .split("\n")
+    .slice(-most)
+    .map((line) => line.slice(0, 300))
+    .join("\n");
 
 /** Verus sets this path to its own solver too late for Cargo, which then rebuilds everything on each run. */
 function bundledSolver() {
   const exe = process.platform === "win32" ? ".exe" : "";
-  const folder = process.env.PATH.split(delimiter).find((entry) => existsSync(join(entry, `cargo-verus${exe}`)));
+  const folder = (process.env.PATH ?? "")
+    .split(delimiter)
+    .find((entry) => existsSync(join(entry, `cargo-verus${exe}`)));
   return join(folder ?? "", `z3${exe}`);
 }
 
+/** @param {string[]} args */
 function main([mode, flag, group]) {
   if (mode === "jobs") {
     const all = [...new Set(CHECKS.map((check) => check.group))];
-    return console.log(JSON.stringify(process.env.CHECK_ALL === "true" ? all : groupsFor(changedFiles())));
+    console.log(JSON.stringify(process.env.CHECK_ALL === "true" ? all : groupsFor(changedFiles())));
+    return;
   }
   let selected = CHECKS;
   if (mode === "fast") {
@@ -68,13 +229,15 @@ function main([mode, flag, group]) {
   for (const { name, run: complete, quick, fix } of selected) {
     const run = mode === "fast" && quick ? quick : complete;
     const env = { ...process.env };
+    const [command = "", ...args] = run;
     if (name === "proof") {
-      env.CARGO_TARGET_DIR = join(target, `proof-${mode}`);
+      const folder = join(target, `proof-${mode}`);
+      env.CARGO_TARGET_DIR = folder;
       // A cached proof can hide a failure, so the full check always starts clean (PRF-1).
-      if (mode === "full") rmSync(env.CARGO_TARGET_DIR, { recursive: true, force: true });
+      if (mode === "full") rmSync(folder, { recursive: true, force: true });
       else env.VERUS_Z3_PATH ??= bundledSolver();
     }
-    const result = spawnSync(run[0], run.slice(1), { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
+    const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
     const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;
     writeFileSync(join(root, ".logs", `${name}.log`), log);
     if (result.status !== 0) {
@@ -84,7 +247,9 @@ function main([mode, flag, group]) {
   }
   const left = CHECKS.filter((check) => !selected.includes(check)).map((check) => check.name);
   const rest = left.length ? `. Not run, left for CI: ${left.join(", ")}` : "";
-  console.log(`Passed in ${((Date.now() - started) / 1000).toFixed(1)} s: ${selected.map((check) => check.name).join(", ")}${rest}`);
+  console.log(
+    `Passed in ${((Date.now() - started) / 1000).toFixed(1)} s: ${selected.map((check) => check.name).join(", ")}${rest}`,
+  );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

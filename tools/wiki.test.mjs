@@ -13,6 +13,6 @@ test("links lead to wiki pages or to the repository", () => {
 test("each document becomes a page, listed on the home page", () => {
   const made = pages(["docs/prd.md", "docs/guides/fix.md", "docs/guides/.gitkeep"], () => "# A title\n");
   assert.deepEqual(Object.keys(made), ["Home", "prd", "guides-fix"]);
-  assert.match(made.Home, /To propose a change/);
-  assert.match(made.Home, /\[A title\]\(guides-fix\)/);
+  assert.match(made["Home"] ?? "", /To propose a change/);
+  assert.match(made["Home"] ?? "", /\[A title\]\(guides-fix\)/);
 });

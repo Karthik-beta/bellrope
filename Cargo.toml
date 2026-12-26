@@ -1,7 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/cloudflare"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+missing_docs = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"

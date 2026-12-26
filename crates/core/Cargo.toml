@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-vstd = "=0.0.0-2026-12-20-0236"
+vstd = { version = "=0.0.0-2026-12-20-0236", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
 verify = true
