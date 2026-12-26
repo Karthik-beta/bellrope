@@ -1,0 +1,5 @@
+#!/bin/sh
+# Adds the sign-off of the person who commits, from their own Git settings (COM-5).
+[ "$2" = merge ] && exit 0
+git interpret-trailers --in-place --if-exists addIfDifferent \
+  --trailer "Signed-off-by: $(git config user.name) <$(git config user.email)>" "$1"

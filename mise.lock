@@ -2,6 +2,23 @@
 
 lockfile_version = 5
 
+[[tools."aqua:EmbarkStudios/cargo-deny"]]
+version = "0.22.3"
+backend = "aqua:EmbarkStudios/cargo-deny"
+specifiers = ["0.22.3"]
+
+[tools."aqua:EmbarkStudios/cargo-deny"."platforms.linux-x64"]
+checksum = "sha256:f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
+
+[tools."aqua:EmbarkStudios/cargo-deny"."platforms.windows-x64"]
+checksum = "sha256:244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
+
 [[tools."aqua:WebAssembly/binaryen"]]
 version = "134.a"
 backend = "aqua:WebAssembly/binaryen"
@@ -85,6 +102,23 @@ provenance = "github-attestations"
 checksum = "sha256:2ea653d3624705a915eb0e3b142909c54fd0fd49ab0398e3e5fff78f464bff31"
 url = "https://github.com/pnpm/pnpm/releases/download/v12.31.0/pnpm-win32-x64.zip"
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/937693541"
+provenance = "github-attestations"
+
+[[tools."aqua:taiki-e/cargo-llvm-cov"]]
+version = "0.9.4"
+backend = "aqua:taiki-e/cargo-llvm-cov"
+specifiers = ["0.9.4"]
+
+[tools."aqua:taiki-e/cargo-llvm-cov"."platforms.linux-x64"]
+checksum = "sha256:d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482"
+url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/841175572"
+provenance = "github-attestations"
+
+[tools."aqua:taiki-e/cargo-llvm-cov"."platforms.windows-x64"]
+checksum = "sha256:143edde62449357235268790a7a30577636d977100e37e5177b91ded2c84389f"
+url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/841179643"
 provenance = "github-attestations"
 
 [[tools."aqua:zizmorcore/zizmor"]]
@@ -240,6 +274,6 @@ backend = "core:rust"
 specifiers = ["1.100.1"]
 
 [tools.rust.options]
-components = "clippy,rustfmt"
+components = "clippy,llvm-tools,rustfmt"
 profile = "minimal"
 targets = "wasm32-unknown-unknown"

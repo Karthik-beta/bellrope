@@ -11,13 +11,15 @@ locked = true
 
 [tools]
 node = "26.15.1"
-rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown" }
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools", targets = "wasm32-unknown-unknown" }
 "github:verus-lang/verus" = { version = "0.2026.12.20.7c69201", version_prefix = "release/", matching = "x86" }
 "aqua:crate-ci/typos" = "1.53.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 "aqua:pnpm/pnpm" = "12.31.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 "aqua:bnjbvr/cargo-machete" = "0.10.1"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "github:sourcefrog/cargo-mutants" = { version = "27.1.0", version_prefix = "v" }
 "github:wasm-bindgen/wasm-bindgen" = "0.2.131"
 "aqua:WebAssembly/binaryen" = "134.a"
@@ -53,6 +55,10 @@ run = "node tools/proofs.mjs --quick"
 [tasks.find]
 description = "Find a requirement, decision, threat, failure or proof by its code, or by words"
 run = "node tools/find.mjs"
+
+[tasks."release:dry"]
+description = "Build the files of a release, without publishing them"
+run = "node tools/release.mjs"
 
 [tasks.deploy]
 description = "Deploy the skeleton to Cloudflare"

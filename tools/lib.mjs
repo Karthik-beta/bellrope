@@ -7,7 +7,12 @@ export const root = fileURLToPath(new URL("..", import.meta.url));
 export const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 /** @param {string[]} args */
 export const git = (...args) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 /** @param {string} text */
 export const lines = (text) => text.split("\n").filter(Boolean);
 

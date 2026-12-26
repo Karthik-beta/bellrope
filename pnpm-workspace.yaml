@@ -3,3 +3,6 @@ allowBuilds:
   esbuild: false
   protobufjs: false
   workerd: false
+# Quint asks for an older tar with a known fault. It only unpacks downloads, which this project doesn't use.
+overrides:
+  tar: 8.2.1

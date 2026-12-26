@@ -2,9 +2,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedFiles, isMain, root } from "./lib.mjs";
+import { changedFiles, isMain, read, root } from "./lib.mjs";
 import { quintEnvironment } from "./model.mjs";
 
+const { coverage } = /** @type {{ coverage: { corePercent: number } }} */ (JSON.parse(read("budgets.json")));
+const PACKAGES = /^(Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json|pnpm-|deny\.toml|budgets\.json)/;
 const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
 const GATED = /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|budgets\.json)/;
@@ -59,6 +61,12 @@ export const CHECKS = [
     group: "lint",
     run: ["node", "tools/honesty.mjs"],
     fix: "Restore the test or give the reason. For the pull request's text, run: node tools/honesty.mjs list",
+  },
+  {
+    name: "secrets",
+    group: "lint",
+    run: ["node", "tools/secrets.mjs"],
+    fix: "Replace the secret where it was issued first. Then remove it from the commit",
   },
   {
     name: "ci-security",
@@ -121,6 +129,40 @@ export const CHECKS = [
     files: RUST,
     run: ["cargo", "machete"],
     fix: "Remove the dependency from Cargo.toml",
+  },
+  {
+    name: "coverage",
+    group: "supply",
+    files: RUST,
+    slow: true,
+    run: [
+      "cargo",
+      "llvm-cov",
+      "nextest",
+      "--locked",
+      "-p",
+      "bellrope-core",
+      "--fail-under-lines",
+      String(coverage.corePercent),
+    ],
+    fix: "Add tests for the lines that never ran",
+  },
+  {
+    name: "crate-policy",
+    group: "supply",
+    files: PACKAGES,
+    slow: true,
+    run: ["cargo", "deny", "--locked", "check"],
+    fix: "Use another release or another crate",
+  },
+  {
+    name: "supply",
+    group: "supply",
+    files: PACKAGES,
+    slow: true,
+    packages: true,
+    run: ["node", "tools/supply.mjs"],
+    fix: "Use another release or another package",
   },
   {
     name: "wasm-lint",

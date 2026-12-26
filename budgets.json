@@ -7,6 +7,7 @@
   },
   "agents": { "instructionLines": 100 },
   "worker": { "cpuMilliseconds": 10 },
+  "releaseWaitDays": 0,
   "coverage": { "corePercent": 80 },
   "check": { "ciMinutes": 15 }
 }

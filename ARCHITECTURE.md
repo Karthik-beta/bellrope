@@ -15,6 +15,7 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | `docs/` | Requirements, status and other documents. Copied to the wiki after each merge |
 | `docs/decisions/` | Records of decisions |
 | `docs/guides/` | Recipes for common jobs, choices already made and the style guide |
+| `LICENSES/` | Licence texts under the names that REUSE expects |
 | `.clusterfuzzlite/` | How CI builds the fuzzing targets |
 | `.devcontainer/` | The Linux environment that CI and contributors share |
 | `.github/` | CI, labels and templates |

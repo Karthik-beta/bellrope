@@ -24,6 +24,10 @@ Use `type: what changed`, for example `fix: count a repeated timer once`. The ty
 
 Lines that credit an AI tool as an author are rejected. The person who submits a change is responsible for it.
 
+## Sign your work
+
+Each commit needs a line such as `Signed-off-by: Your Name <you@example.com>`. With it you confirm the [Developer Certificate of Origin](https://developercertificate.org): you wrote the change, or have the right to submit it. After `mise run setup`, a Git hook adds the line from your own Git settings. Without the hook, use `git commit --signoff`.
+
 ## Pull requests
 
 - Keep to one concern, and link the issue.

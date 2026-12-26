@@ -1,0 +1,23 @@
+# Proposes updates once a week. The wait before new releases is set in budgets.json (CI-4, CI-8).
+# The ignored finding asks for that wait. The maintainer chose newest releases until the first published package.
+version: 2
+updates:
+  - package-ecosystem: cargo # zizmor: ignore[dependabot-cooldown]
+    directories: ["/", "/fuzz"]
+    schedule: { interval: weekly }
+    commit-message: { prefix: build }
+    groups: { cargo: { patterns: ["*"] } }
+  - package-ecosystem: npm # zizmor: ignore[dependabot-cooldown]
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: build }
+    groups: { npm: { patterns: ["*"] } }
+  - package-ecosystem: github-actions # zizmor: ignore[dependabot-cooldown]
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: build }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker # zizmor: ignore[dependabot-cooldown]
+    directories: ["/.devcontainer", "/fuzz", "/.clusterfuzzlite"]
+    schedule: { interval: weekly }
+    commit-message: { prefix: build }
