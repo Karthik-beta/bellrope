@@ -1,0 +1,31 @@
+# Every tool and every task. Versions are exact, and mise.lock holds their checksums.
+min_version = "2026.12.19"
+
+[settings]
+lockfile_platforms = ["linux-x64", "windows-x64"]
+
+[tool_config]
+locked = true
+
+[tools]
+node = "26.15.1"
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown" }
+"github:verus-lang/verus" = { version = "0.2026.12.20.7c69201", version_prefix = "release/", matching = "x86" }
+"aqua:crate-ci/typos" = "1.53.0"
+"aqua:zizmorcore/zizmor" = "1.33.1"
+
+[tasks.setup]
+description = "Install every tool and the Git hooks"
+run = ["mise install --locked", "node tools/setup.mjs"]
+
+[tasks.doctor]
+description = "Compare installed versions with the pins"
+run = "node tools/doctor.mjs"
+
+[tasks.check]
+description = "Full check, as run by CI"
+run = "node tools/check.mjs full"
+
+[tasks."check:fast"]
+description = "Check only what changed"
+run = "node tools/check.mjs fast"
