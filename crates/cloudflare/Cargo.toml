@@ -1,0 +1,23 @@
+[package]
+name = "bellrope-cloudflare"
+description = "Runs the Bellrope core on Cloudflare Workers"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Makes a timer fail once after saving, so that Cloudflare repeats it. Used by the local journey only.
+test-faults = []
+
+[dependencies]
+bellrope-core = { path = "../core" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "=0.10.0"
+
+[lints]
+workspace = true

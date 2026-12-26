@@ -14,5 +14,6 @@ if [ "$(uname -s)" = Linux ] && command -v apt-get >/dev/null; then
 fi
 
 mise install --locked
+if [ -e package.json ]; then mise exec -- pnpm install --frozen-lockfile; fi
 if [ -e .git ]; then git config core.hooksPath tools/hooks; fi
 echo "Setup finished. Next: mise run check:fast"
