@@ -16,5 +16,5 @@ RUN apt-get update -qq \
 
 WORKDIR /workspace
 COPY mise.toml mise.lock ./
-COPY tools/setup.mjs tools/
+COPY tools/setup.sh tools/
 RUN mise run setup

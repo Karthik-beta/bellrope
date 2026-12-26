@@ -16,7 +16,7 @@ rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy"
 
 [tasks.setup]
 description = "Install every tool and the Git hooks"
-run = ["mise install --locked", "node tools/setup.mjs"]
+run = "sh tools/setup.sh"
 
 [tasks.doctor]
 description = "Compare installed versions with the pins"
