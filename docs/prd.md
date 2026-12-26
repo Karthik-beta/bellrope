@@ -593,4 +593,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.14 | 26 December 2026 | Six working patterns added (AGT-15 to AGT-20), AGENTS.md limit raised to 100 lines, and plan approval required for architecture and core behaviour | Approved by Karthik. Full document awaiting approval |
 | 0.15 | 26 December 2026 | Repository recorded, and Phase 0 cleared to start | Start approved by Karthik |
 | 0.16 | 26 December 2026 | Workspace moved to the D: drive, with milestone 1 run directly on Windows | D: drive only: decided by Karthik |
-| 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Draft requested by Karthik. Awaiting approval |
+| 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Approved by Karthik |
