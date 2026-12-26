@@ -1,0 +1,8 @@
+{
+  "name": "Bellrope",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "workspaceFolder": "/workspace",
+  "mounts": ["source=bellrope-target,target=/workspace/target,type=volume"],
+  "postCreateCommand": "mise run setup"
+}
