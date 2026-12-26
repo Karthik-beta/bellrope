@@ -1,0 +1,73 @@
+// Runs the skeleton in Cloudflare's own runtime on this machine.
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { folder, wrangler } from "../../tools/worker.mjs";
+
+export const secret = randomBytes(24).toString("hex");
+const store = mkdtempSync(join(tmpdir(), "bellrope-"));
+let log = "";
+let url = "";
+let runtime: ChildProcess | undefined;
+
+/** Everything that the runtime printed, across restarts. */
+export const output = (): string => log;
+/** The address, which changes with each start. */
+export const address = (): string => url;
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  const bound = server.address();
+  await new Promise((done) => server.close(done));
+  if (bound === null || typeof bound === "string") throw new Error("no free port");
+  return bound.port;
+}
+
+export async function start(): Promise<void> {
+  const already = log.length;
+  const port = await freePort();
+  url = `http://127.0.0.1:${port}`;
+  const secrets = join(store, "secrets.env");
+  writeFileSync(secrets, `ALERT_SECRET=${secret}\n`);
+  const args = ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", store, "--env-file", secrets];
+  const env = { ...process.env, BELLROPE_FAULTS: "true", WRANGLER_SEND_METRICS: "false" };
+  const child = spawn(process.execPath, [wrangler, ...args, "--show-interactive-dev-session=false"], {
+    cwd: folder,
+    env,
+    detached: process.platform !== "win32",
+  });
+  runtime = child;
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (text: Buffer) => (log += text.toString()));
+  for (let tries = 0; tries < 600 && child.exitCode === null; tries += 1) {
+    try {
+      await fetch(url);
+      // Its log line comes a moment later. Wait for it, so that nobody counts it as their own request.
+      for (let waits = 0; waits < 20 && !/GET \/ 401/.test(log.slice(already)); waits += 1) await sleep(100);
+      return;
+    } catch {
+      await sleep(500);
+    }
+  }
+  throw new Error(`The local runtime did not start:\n${log.slice(-3000)}`);
+}
+
+/** Stops the runtime at once, without letting it finish anything. */
+export async function kill(): Promise<void> {
+  const child = runtime;
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise((done) => child.once("exit", done));
+  if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)]);
+  else process.kill(-child.pid, "SIGKILL");
+  await gone;
+}
+
+/** Stops the runtime and removes what it saved. */
+export async function clean(): Promise<void> {
+  await kill();
+  rmSync(store, { recursive: true, force: true, maxRetries: 5 });
+}
