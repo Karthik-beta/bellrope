@@ -8,7 +8,7 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | `crates/cloudflare/` | The only crate that touches Cloudflare. Its `journey` module holds the steps, and also runs in memory |
 | `spec/` | Quint models of the protocol |
 | `tests/agents/` | Tests whether an agent can use the skeleton. Added in milestone 5 |
-| `tests/gates/` | Deliberately broken examples that every check must reject. Added in milestone 5 |
+| `tests/gates/` | Deliberately broken examples that every check must reject |
 | `tests/skeleton/` | The journey of one fake alert from end to end, in Cloudflare's local runtime |
 | `fuzz/` | Fuzzing targets, run each night. A workspace of its own, because it needs a nightly compiler |
 | `tools/` | Small scripts used by the tasks in `mise.toml` |

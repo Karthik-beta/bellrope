@@ -31,7 +31,7 @@ export const shortcuts = (file, text) =>
  * @typedef {{ "verification-results": { verified: number, errors: number }, "times-ms": { smt: { "smt-run-module-times": { "function-breakdown"?: Cost[] }[] } } }} Result
  * @param {Result} result
  */
-export const costs = (result) =>
+const costs = (result) =>
   result["times-ms"].smt["smt-run-module-times"].flatMap((module) => module["function-breakdown"] ?? []);
 
 /**
