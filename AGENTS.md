@@ -12,6 +12,7 @@ Bellrope will be an open-source on-call pager. It is in Phase 0: the workshop is
 | What may depend on what | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | How to do a common job, and when it is done | [docs/guides/recipes.md](docs/guides/recipes.md) |
 | Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md) |
+| How to send an alert to the skeleton | [docs/guides/skeleton.md](docs/guides/skeleton.md) |
 | What is proven, assumed and only tested | [PROOFS.md](PROOFS.md) |
 | Every requirement | [docs/prd.md](docs/prd.md). Look up a code instead of reading it all |
 

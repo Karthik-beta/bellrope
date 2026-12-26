@@ -36,6 +36,16 @@ function prepare() {
   return inCopy("rev-parse", "HEAD");
 }
 
+/** A file's text, or nothing if it doesn't exist yet.
+ * @param {string} path */
+function current(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
 /**
  * @param {import("../tests/gates/cases.mjs").Case} example
  * @param {string} start
@@ -45,7 +55,7 @@ function reject(example, start) {
   const { rule, check, file, add, find, put, message, expect } = example;
   if (file) {
     const path = join(copy, file);
-    const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const before = current(path);
     if (find && !before.includes(find)) return `${rule}: ${file} no longer has the text that this example replaces`;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, find ? before.replaceAll(find, () => put ?? "") : `${before}\n${add}\n`);

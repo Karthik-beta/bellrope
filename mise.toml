@@ -60,6 +60,10 @@ run = "node tools/find.mjs"
 description = "Build the files of a release, without publishing them"
 run = "node tools/release.mjs"
 
+[tasks.trial]
+description = "Ask an agent to use the skeleton from its guide: mise run trial -- COMMAND"
+run = "node tests/agents/trial.ts"
+
 [tasks.deploy]
 description = "Deploy the skeleton to Cloudflare"
 run = "node tools/worker.mjs deploy"
