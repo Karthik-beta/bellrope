@@ -68,7 +68,9 @@ export const tooNew = (added, days, now) =>
 /** @param {Release} release */
 async function publishedOn({ kind, name, version }) {
   const url =
-    kind === "npm" ? `https://registry.npmjs.org/${name}` : `https://crates.io/api/v1/crates/${name}/${version}`;
+    kind === "npm"
+      ? `https://registry.npmjs.org/${encodeURIComponent(name)}`
+      : `https://crates.io/api/v1/crates/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
   const answer = await fetch(url, { headers: { "user-agent": "release-age-check" } });
   if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
   const body = /** @type {{ time?: Record<string, string>, version?: { created_at: string } }} */ (await answer.json());
