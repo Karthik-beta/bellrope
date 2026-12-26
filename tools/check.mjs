@@ -11,7 +11,7 @@ const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
 const GATED = /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|budgets\.json)/;
 const MODEL = /^(spec|crates)\/|^package\.json$/;
-const JOURNEY = /^(crates|tests\/skeleton)\/|^(package\.json|Cargo\.)/;
+const JOURNEY = /^(crates|tests\/(skeleton|agents))\/|^(package\.json|Cargo\.|docs\/guides\/skeleton\.md)/;
 const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
 /** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
 const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";
@@ -235,7 +235,8 @@ export const CHECKS = [
     files: JOURNEY,
     slow: true,
     packages: true,
-    run: ["node", "--test", "tests/skeleton/journey.test.ts"],
+    // One file at a time, because both build the Worker in the same folder.
+    run: ["node", "--test", "--test-concurrency=1", "tests/skeleton/*.test.ts", "tests/agents/*.test.ts"],
     fix: "Correct the Worker. The runtime's log is shown above",
   },
   {
