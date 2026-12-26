@@ -9,6 +9,10 @@ use quint_connect::{quint_run, quint_test, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 
 /// The variables of the model.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "it mirrors the variables of the Quint model"
+)]
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 struct Model {
     accepted: bool,
@@ -74,7 +78,10 @@ impl Driver for Journey {
     }
 }
 
-#[cfg_attr(windows, ignore = "Quint's Windows launcher drops the ^ that Quint Connect passes. CI runs this on Linux")]
+#[cfg_attr(
+    windows,
+    ignore = "Quint's Windows launcher drops the ^ that Quint Connect passes. CI runs this on Linux"
+)]
 #[quint_test(spec = "../../spec/alert.qnt", test = "everyActionTest")]
 fn every_action_matches_the_model() -> impl Driver {
     Journey::default()

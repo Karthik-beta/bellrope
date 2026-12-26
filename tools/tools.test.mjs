@@ -6,11 +6,13 @@ import { problem } from "./commits.mjs";
 import { mismatches, pins } from "./doctor.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
+import { withoutProofs } from "./mutants.mjs";
+import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
 test("a change runs only the groups it can affect", () => {
   assert.deepEqual(groupsFor(["docs/status.md"]), ["lint"]);
-  assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), ["lint", "rust", "proof"]);
+  assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), ["lint", "rust", "model", "journey", "mutants", "proof"]);
   assert.equal(groupsFor(["tools/check.mjs"]).length, new Set(CHECKS.map((check) => check.group)).size);
 });
 
@@ -66,6 +68,13 @@ test("wrong tool versions are named", () => {
     "pnpm",
     "cargo-nextest",
     "cargo-machete",
+    "cargo-mutants",
+    "wasm-bindgen",
+    "binaryen",
+    "worker-build",
+    "java",
+    "apalache",
+    "quint",
   ]);
   const installed = { ...wanted, verus: `Version: ${wanted.verus}\nToolchain: ${wanted.rust}-x` };
   const vstd = "0.0.0-2026-12-20-0236";
@@ -117,4 +126,32 @@ test("only listed dependencies are accepted", () => {
   assert.equal(check("bellrope-other", "worker"), 1);
   assert.equal(check("bellrope-cloudflare", "worker"), 0);
   assert.equal(missingLints("Cargo.toml", "[package]").length, 1);
+});
+
+test("shortcuts in proofs are found", () => {
+  const bad = [
+    "axiom fn trust_me() ensures false;",
+    "uninterp spec fn magic() -> bool;",
+    'extern "C" { fn outside(); }',
+    "#[verifier::external_body]",
+    "assume(false);",
+  ];
+  for (const line of bad) assert.equal(shortcuts("lib.rs", line).length, 1, line);
+  assert.deepEqual(shortcuts("lib.rs", "// assume(false)\nensures next <= limit,"), []);
+});
+
+test("a proof over budget and a lost proof are found", () => {
+  const cost = { function: "decide", rlimit: 500, "time-micros": 1 };
+  const result = {
+    "verification-results": { verified: 5, errors: 0 },
+    "times-ms": { smt: { "smt-run-module-times": [{ "function-breakdown": [cost] }] } },
+  };
+  assert.deepEqual(budgetProblems(result, { minimumVerified: 5, solverUnitsPerFunction: 500 }), []);
+  assert.equal(budgetProblems(result, { minimumVerified: 6, solverUnitsPerFunction: 499 }).length, 2);
+});
+
+test("mutation testing sees the core as ordinary Rust", () => {
+  const plain = withoutProofs(read("crates/core/src/lib.rs"));
+  assert.match(plain, /pub fn next_count\(count: u32, limit: u32\) -> u32\n\{/);
+  assert.doesNotMatch(plain, /verus!|ensures|==>/);
 });

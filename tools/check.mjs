@@ -3,20 +3,24 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { changedFiles, isMain, root } from "./lib.mjs";
+import { quintEnvironment } from "./model.mjs";
 
 const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
+const MODEL = /^(spec|crates)\/|^package\.json$/;
+const JOURNEY = /^(crates|tests\/skeleton)\/|^(package\.json|Cargo\.)/;
 const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
 /** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
 const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";
 const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
 
 /**
- * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean }} Check
+ * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean, env?: () => Record<string, string>, packages?: boolean }} Check
  */
 
 /**
  * `files` limits a check to matching changes. Without it, the check always runs.
+ * `slow` checks run only in CI. `packages` marks a check that uses the JavaScript packages.
  * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
  * @type {Check[]}
  */
@@ -58,6 +62,13 @@ export const CHECKS = [
     fix: "Run: cargo fmt --all",
   },
   {
+    name: "packages",
+    group: "scripts",
+    files: SCRIPTS,
+    run: ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+    fix: "Run: pnpm install, and commit pnpm-lock.yaml",
+  },
+  {
     name: "lint",
     group: "rust",
     files: RUST,
@@ -69,6 +80,8 @@ export const CHECKS = [
     group: "rust",
     files: RUST,
     run: ["cargo", "nextest", "run", "--locked", "--workspace", "--retries", "0", "--status-level", "fail"],
+    packages: true,
+    env: quintEnvironment,
     fix: "Correct the code, or the test if the behaviour was meant to change",
   },
   {
@@ -114,13 +127,6 @@ export const CHECKS = [
     fix: "The core must build without Verus and without system access",
   },
   {
-    name: "packages",
-    group: "scripts",
-    files: SCRIPTS,
-    run: ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-    fix: "Run: pnpm install, and commit pnpm-lock.yaml",
-  },
-  {
     name: "types",
     group: "scripts",
     files: SCRIPTS,
@@ -147,6 +153,32 @@ export const CHECKS = [
     files: SCRIPTS,
     run: ["pnpm", "exec", "knip"],
     fix: "Remove the unused file, export or package",
+  },
+  {
+    name: "model",
+    group: "model",
+    files: MODEL,
+    slow: true,
+    packages: true,
+    run: ["node", "tools/model.mjs"],
+    fix: "Read the steps that lead to the violation, then correct the model or the design",
+  },
+  {
+    name: "journey",
+    group: "journey",
+    files: JOURNEY,
+    slow: true,
+    packages: true,
+    run: ["node", "--test", "tests/skeleton/journey.test.ts"],
+    fix: "Correct the Worker. The runtime's log is shown above",
+  },
+  {
+    name: "mutants",
+    group: "mutants",
+    files: RUST,
+    slow: true,
+    run: ["node", "tools/mutants.mjs"],
+    fix: "Add a test that fails for the change shown",
   },
   {
     name: "proof",
@@ -193,7 +225,9 @@ function main([mode, flag, group]) {
     const changed = changedFiles();
     selected = CHECKS.filter((check) => !check.slow && applies(check, changed));
   } else if (mode === "full" && flag === "--group") {
-    selected = CHECKS.filter((check) => check.group === group);
+    const chosen = CHECKS.filter((check) => check.group === group);
+    const needsPackages = chosen.some((check) => check.packages);
+    selected = CHECKS.filter((check) => check.group === group || (needsPackages && check.name === "packages"));
   } else if (mode !== "full" || flag) {
     selected = [];
   }
@@ -204,9 +238,9 @@ function main([mode, flag, group]) {
 
   const started = Date.now();
   mkdirSync(join(root, ".logs"), { recursive: true });
-  for (const { name, run: complete, quick, fix } of selected) {
+  for (const { name, run: complete, quick, fix, env: extra } of selected) {
     const run = mode === "fast" && quick ? quick : complete;
-    const env = { ...process.env };
+    const env = { ...process.env, ...extra?.() };
     const [command = "", ...args] = run;
     const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
     const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;

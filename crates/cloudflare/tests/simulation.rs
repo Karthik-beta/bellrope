@@ -47,9 +47,13 @@ fn simulate(seed: u64) -> Outcome {
         }
     }
     host.changes_left.set(None);
-    while let Ok(Some(due_ms)) = now(fire_timers(&host)) {
+    let mut next = now(fire_timers(&host));
+    for _ in 0..200 {
+        let Ok(Some(due_ms)) = next else { break };
         host.now_ms.set(host.now_ms.get().max(due_ms));
+        next = now(fire_timers(&host));
     }
+    assert_eq!(next, Ok(None), "seed {seed}: the timers never end");
     let alerts = host.alerts.take();
     for id in &accepted {
         assert_eq!(

@@ -1,0 +1,24 @@
+[package]
+name = "bellrope-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "=1.5.0", features = ["derive"] }
+bellrope-core = { path = "../crates/core" }
+libfuzzer-sys = "=0.4.13"
+
+[[bin]]
+name = "events"
+path = "fuzz_targets/events.rs"
+test = false
+doc = false
+bench = false
+
+# A workspace of its own, because fuzzing needs a nightly compiler and nothing else here does.
+[workspace]

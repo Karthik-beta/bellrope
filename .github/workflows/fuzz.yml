@@ -1,0 +1,36 @@
+name: Fuzzing
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["fuzz/**", ".clusterfuzzlite/**", ".github/workflows/fuzz.yml"]
+
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the fuzz targets
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          sanitizer: address
+      - name: Run them for ten minutes each night, or one minute on a pull request
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          mode: batch
+          sanitizer: address
+          fuzz-seconds: ${{ github.event_name == 'pull_request' && 60 || 600 }}
+          output-sarif: false

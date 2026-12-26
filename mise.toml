@@ -41,3 +41,15 @@ run = "node tools/check.mjs full"
 [tasks."check:fast"]
 description = "Check only what changed"
 run = "node tools/check.mjs fast"
+
+[tasks.deploy]
+description = "Deploy the skeleton to Cloudflare"
+run = "node tools/worker.mjs deploy"
+
+[tasks.rollback]
+description = "Return to the previous deployed version"
+run = "node tools/worker.mjs rollback"
+
+[tasks.destroy]
+description = "Remove the skeleton and its storage from Cloudflare"
+run = "node tools/worker.mjs destroy"

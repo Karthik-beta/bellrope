@@ -1,0 +1,46 @@
+# Proofs
+
+What is proven about Bellrope, what is only tested, and what has to be trusted. Everything here is about a throwaway example that Phase 1 deletes.
+
+## Proven
+
+[Verus](https://github.com/verus-lang/verus) proves these for every possible input. The contracts are in [`crates/core/src/lib.rs`](crates/core/src/lib.rs).
+
+| Code | Claim | Where |
+| --- | --- | --- |
+| PROOF-1 | A count never passes its limit, and goes up by exactly one below it | `next_count` |
+| PROOF-2 | A saved alert is never lost, whatever happens next | `decide` |
+| PROOF-3 | A new alert's timer is set before the alert is saved, so a crash can't leave an alert without a timer | `decide` |
+| PROOF-4 | A repeated timer changes nothing and saves nothing | `decide` |
+| PROOF-5 | The core can't overflow, panic or read outside a list | the whole core |
+
+## Checked in every reachable state
+
+[Quint](https://github.com/quint-co/quint) and Apalache check the model in [`spec/alert.qnt`](spec/alert.qnt) up to ten steps, which is more than its five reachable states need. An accepted alert is never lost, it is counted once, and an alert that is waiting always has a timer. This is about the model. The code is compared with the model by replaying steps from it ([`model.rs`](crates/cloudflare/tests/model.rs)), which is a test and not a proof.
+
+## Only tested
+
+| What | How |
+| --- | --- |
+| The adapter carries out actions in order and survives a crash after any change | [`journey.rs`](crates/cloudflare/tests/journey.rs) |
+| Many alerts with random delays, crashes and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs) |
+| The Worker's secret check, storage, timers and logs | [`journey.test.ts`](tests/skeleton/journey.test.ts), in Cloudflare's local runtime |
+| The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
+
+## Assumed
+
+- Cloudflare keeps what it says it has stored, and repeats a timer that failed.
+- A Durable Object handles one event at a time for one alert.
+- The clock doesn't matter to correctness. A wrong clock makes a timer early or late, and nothing else.
+
+## Trusted tools
+
+Verus and its solver Z3, `vstd` (its library has parts that are stated and not proven), the Rust compiler, Quint, Apalache, and Cloudflare's runtime. A bug in one of these could hide a bug in Bellrope.
+
+## Known gaps
+
+- **Contracts can be too weak.** Verus proves what a contract says, not what was meant. Contract changes are protected and shown in the pull request.
+- **The adapter isn't proven.** It is small and tested instead.
+- **`--no-cheating` misses some shortcuts,** such as axioms and foreign functions. [`proofs.mjs`](tools/proofs.mjs) looks for them in the text.
+- **cargo-mutants can't see inside `verus!`,** so it runs on a generated copy without the proof syntax.
+- **`rustfmt` doesn't format inside `verus!`.**
