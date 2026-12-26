@@ -4,8 +4,8 @@ use crate::journey::{fire_timers, handle, Due, Host};
 use bellrope_core::{Alert, Entry, Event};
 use std::time::Duration;
 use worker::{
-    console_log, durable_object, event, Context, Date, DurableObject, Env, Error, ListOptions, Method, Request,
-    Response, Result, State, Storage,
+    console_log, durable_object, event, wasm_bindgen, Context, Date, DurableObject, Env, Error, ListOptions, Method,
+    Request, Response, Result, State, Storage,
 };
 
 fn alert_id(path: &str) -> Option<&str> {
