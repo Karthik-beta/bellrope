@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
 
 /** What a change may not touch without saying so. A folder covers everything in it. */
-const PROTECTED = [
+export const PROTECTED = [
   "docs/prd.md",
   "spec/",
   "budgets.json",

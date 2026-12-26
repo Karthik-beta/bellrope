@@ -1,0 +1,69 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(**/.dev.vars)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.config/.wrangler/**)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNestedSandbox": true,
+    "filesystem": {
+      "denyWrite": [
+        "./docs/prd.md",
+        "./spec",
+        "./budgets.json",
+        "./tools",
+        "./tests/gates",
+        "./.github",
+        "./.claude",
+        "./.clusterfuzzlite",
+        "./.devcontainer",
+        "./mise.toml",
+        "./deny.toml",
+        "./REUSE.toml",
+        "./Cargo.toml",
+        "./rustfmt.toml",
+        "./tsconfig.json",
+        "./knip.json",
+        "./.oxlintrc.json",
+        "./.oxfmtrc.json",
+        "./_typos.toml"
+      ]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/tools/guard.mjs"],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/tools/find.mjs", "--hook"] }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/tools/finish.mjs"], "timeout": 300 }
+        ]
+      }
+    ]
+  }
+}

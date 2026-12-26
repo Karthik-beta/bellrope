@@ -6,7 +6,8 @@ import { problem } from "./commits.mjs";
 import { mismatches, pins } from "./doctor.mjs";
 import { brokenLinks, codeProblems, rewritten, wrongCommands } from "./documents.mjs";
 import { index, search } from "./find.mjs";
-import { changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
+import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
+import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
@@ -258,4 +259,53 @@ test("a licence, or a release that is too new, can be refused", () => {
   assert.equal(tooNew([release], 7, now).length, 1);
   assert.deepEqual(tooNew([release], 0, now), []);
   assert.deepEqual(tooNew([{ ...release, published: "2026-12-01T00:00:00Z" }], 7, now), []);
+});
+
+test("an agent is refused what only the maintainer may do", () => {
+  const denied = [
+    "git push --force",
+    "git push -f origin fix",
+    "git push --force-with-lease origin fix",
+    "git push origin +fix",
+    "git push origin HEAD:main",
+    "cd x && gh pr merge 12 --merge",
+    "gh api -X PUT repos/a/b/pulls/12/merge",
+    "pnpm exec wrangler deploy",
+    "mise run deploy",
+    "node tools/worker.mjs rollback",
+    "npm publish",
+    "cargo publish -p bellrope-core",
+    "gh release create v1",
+    "gh auth token",
+    "git commit --no-verify -m x",
+    "cat crates/cloudflare/.dev.vars",
+    "cp .env /tmp/x",
+  ];
+  for (const command of denied) assert.ok(refusal({ tool_name: "Bash", tool_input: { command } }, true), command);
+  const allowed = [
+    "git push -u origin feat/main-page",
+    "git push origin fix-force",
+    "gh pr create --title 'docs: explain how to deploy'",
+    "mise run check:fast",
+    "cargo test",
+    "node -e 'process.env.HOME'",
+  ];
+  for (const command of allowed)
+    assert.equal(refusal({ tool_name: "Bash", tool_input: { command } }, false), undefined, command);
+});
+
+test("protected files are closed until the maintainer opens them", () => {
+  const edit = { tool_name: "Edit", tool_input: { file_path: "budgets.json" } };
+  assert.match(refusal(edit, false) ?? "", /budgets\.json is protected/);
+  assert.equal(refusal(edit, true), undefined);
+  assert.equal(refusal({ ...edit, tool_name: "Read" }, false), undefined);
+  assert.equal(refusal({ tool_name: "Write", tool_input: { file_path: "README.md" } }, false), undefined);
+  assert.ok(refusal({ tool_name: "Read", tool_input: { file_path: "crates/cloudflare/.dev.vars" } }, true));
+  const settings = /** @type {{ sandbox: { filesystem: { denyWrite: string[] } } }} */ (
+    JSON.parse(read(".claude/settings.json"))
+  );
+  assert.deepEqual(
+    settings.sandbox.filesystem.denyWrite,
+    PROTECTED.map((path) => `./${path.replace(/\/$/, "")}`),
+  );
 });
