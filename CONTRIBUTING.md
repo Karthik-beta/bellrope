@@ -1,0 +1,33 @@
+# Contributing
+
+Bellrope is in Phase 0 and has no usable product yet. Reports, corrections and questions are welcome.
+
+## Before you start
+
+1. Open an issue, or comment on an existing one. Typos and other tiny fixes need only a pull request.
+2. Wait for the maintainer to agree on the approach if the change touches the architecture, a proof, a check or `docs/prd.md`.
+
+## Set up
+
+You need Linux, or a container tool that can open the folder `.devcontainer/`. Install [mise](https://mise.jdx.dev) and Git, then run:
+
+```sh
+mise run setup
+mise run check:fast
+```
+
+`check:fast` covers what you changed. CI runs the full check on your pull request, and only that result counts.
+
+## Commit messages
+
+Use `type: what changed`, for example `fix: count a repeated timer once`. The types are `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `proof` and `revert`.
+
+Lines that credit an AI tool as an author are rejected. The person who submits a change is responsible for it.
+
+## Pull requests
+
+- Keep to one concern, and link the issue.
+- Give the evidence: the command and its result.
+- List any protected path you change. The template shows how.
+
+By contributing, you agree that your work is licensed under both the MIT and Apache 2.0 licences.

@@ -1,0 +1,7 @@
+/target/
+/.logs/
+node_modules/
+.wrangler/
+.dev.vars
+.env
+mise.local.toml

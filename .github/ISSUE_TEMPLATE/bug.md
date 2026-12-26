@@ -1,0 +1,25 @@
+---
+name: Bug
+about: A problem in something that exists
+labels: "type: bug"
+---
+
+## Summary
+**Problem:**
+**Impact:**
+**Acceptance criteria:**
+
+<details>
+<summary>Technical specification</summary>
+
+### Context
+### Current behaviour
+### Expected behaviour
+### Scope
+### Out of scope
+### Affected components
+### Verification
+### Assumptions and open questions
+### References
+
+</details>
