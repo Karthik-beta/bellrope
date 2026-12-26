@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
 
 /** What a change may not touch without saying so. A folder covers everything in it. */
-export const PROTECTED = [
+const PROTECTED = [
   "docs/prd.md",
   "spec/",
   "budgets.json",
@@ -70,7 +70,7 @@ export const lostTests = (before, now, messages) =>
  * @param {string} text
  * @returns {Map<string, string>}
  */
-export function contracts(text) {
+function contracts(text) {
   const proven = (text.split(/^verus! \{$/m)[1] ?? "").split(/^\} \/\/ verus!$/m)[0] ?? "";
   return new Map(
     [
