@@ -43,6 +43,7 @@ export function mismatches(wanted, installed, vstd) {
 const VERSION = new Map([
   ["rust", ["rustc", "--version"]],
   ["binaryen", ["wasm-opt", "--version"]],
+  ["cargo-llvm-cov", ["cargo", "llvm-cov", "--version"]],
   ["cargo-mutants", ["cargo", "mutants", "--version"]],
 ]);
 
