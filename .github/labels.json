@@ -1,0 +1,7 @@
+{
+  "type": ["bug", "feature", "proof", "docs", "chore"],
+  "area": ["core", "cloudflare", "spec", "ci", "agents"],
+  "priority": ["P0", "P1", "P2", "P3"],
+  "extra": ["blocked", "needs-decision"],
+  "maximum": 5
+}
