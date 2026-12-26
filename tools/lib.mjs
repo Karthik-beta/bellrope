@@ -4,9 +4,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const root = fileURLToPath(new URL("..", import.meta.url));
 /** @param {string} file */
-export const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+export const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 /** @param {string[]} args */
-export const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+export const git = (...args) =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 /** @param {string} text */
 export const lines = (text) => text.split("\n").filter(Boolean);
 

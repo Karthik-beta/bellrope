@@ -1,0 +1,141 @@
+// Makes weakened checks visible: protected paths, removed tests and changed contracts (CHT-1, CHT-2, CHT-4).
+// Usage: honesty.mjs [list]. CI gives the pull request's text in PR_BODY. Without it, only tests are checked.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
+
+/** What a change may not touch without saying so. A folder covers everything in it. */
+const PROTECTED = [
+  "docs/prd.md",
+  "spec/",
+  "budgets.json",
+  "tools/",
+  "tests/gates/",
+  ".github/",
+  ".claude/",
+  ".clusterfuzzlite/",
+  ".devcontainer/",
+  "mise.toml",
+  "Cargo.toml",
+  "rustfmt.toml",
+  "tsconfig.json",
+  "knip.json",
+  ".oxlintrc.json",
+  ".oxfmtrc.json",
+  "_typos.toml",
+];
+const TESTS = /^(crates\/[^/]+\/(tests|src)|tests|tools)\/.*\.(rs|ts|mjs)$/;
+const CONTRACTS = "crates/core/src/lib.rs";
+
+/** @param {string[]} changed */
+export const protectedIn = (changed) =>
+  PROTECTED.filter((path) => changed.some((file) => (path.endsWith("/") ? file.startsWith(path) : file === path)));
+
+/**
+ * The names of the tests that run. A skipped test isn't listed, so skipping one counts as removing it.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function testNames(text) {
+  const rust = [
+    ...text.matchAll(/((?:^[ \t]*#\[[^\n]*(?:\n(?![ \t]*(?:pub )?fn )[^\n]*)*\n)+)[ \t]*(?:pub )?fn (\w+)/gm),
+  ]
+    .filter(([, attributes = ""]) => /#\[(test|quint_run)\b/.test(attributes) && !/\bignore\b/.test(attributes))
+    .map(([, , name = ""]) => name);
+  const properties = [...text.matchAll(/^\s*fn (\w+)\([^)]*\bin\b/gm)].map(([, name = ""]) => name);
+  const scripts = [...text.matchAll(/^\s*test\("([^"]+)",(?!\s*\{[^}]*\bskip\b)/gm)].map(([, name = ""]) => name);
+  const gates = [...text.matchAll(/\brule: "([^"]+)"/g)].map(([, name = ""]) => name);
+  return [...rust, ...properties, ...scripts, ...gates];
+}
+
+/**
+ * Each removed test needs a line in a commit message: Removed-test: NAME, #ISSUE and the reason.
+ * @param {string[]} before
+ * @param {string[]} now
+ * @param {string} messages
+ */
+export const lostTests = (before, now, messages) =>
+  [...new Set(before)]
+    .filter((name) => !now.includes(name))
+    .filter(
+      (name) => !lines(messages).some((line) => line.startsWith(`Removed-test: ${name}, #`) && /, #\d+ \S/.test(line)),
+    )
+    .map(
+      (name) =>
+        `the test "${name}" no longer runs. Restore it, or add to the commit message: Removed-test: ${name}, #ISSUE reason (CHT-2)`,
+    );
+
+/**
+ * What each function promises. A specification function counts as a whole, because contracts are built from them.
+ * @param {string} text
+ * @returns {Map<string, string>}
+ */
+function contracts(text) {
+  const proven = (text.split(/^verus! \{$/m)[1] ?? "").split(/^\} \/\/ verus!$/m)[0] ?? "";
+  return new Map(
+    [
+      ...proven.matchAll(
+        /^(?:pub )?((?:open |closed )?(?:spec |proof )?)fn (\w+)([\s\S]*?)(^\{[\s\S]*?^\}|\{[^\n]*\}$)/gm,
+      ),
+    ].map(([, kind = "", name = "", promise = "", body = ""]) => [
+      name,
+      `${promise}${kind.includes("spec") ? body : ""}`.replace(/\/\/.*$/gm, "").replace(/\s+/g, " "),
+    ]),
+  );
+}
+
+/**
+ * @param {string} before
+ * @param {string} now
+ */
+export function changedContracts(before, now) {
+  const [old, current] = [contracts(before), contracts(now)];
+  return [...old].filter(([name, promise]) => current.get(name) !== promise).map(([name]) => name);
+}
+
+/**
+ * @param {string} body the pull request's text
+ * @param {string[]} paths
+ * @param {string[]} functions
+ */
+export const unmentioned = (body, paths, functions) => [
+  ...paths
+    .filter((path) => !body.includes(path))
+    .map((path) => `the pull request must say that it changes ${path} (CHT-1)`),
+  ...functions
+    .filter((name) => !body.includes(`\`${name}\``))
+    .map((name) => `the pull request must say that the contract of \`${name}\` changed (CHT-4)`),
+];
+
+/** @param {string} file */
+const before = (file) => {
+  try {
+    return git("show", `${base()}:${file}`);
+  } catch {
+    return ""; // the file is new
+  }
+};
+
+if (isMain(import.meta.url)) {
+  const changed = changedFiles();
+  const paths = protectedIn(changed);
+  const contractsNow = existsSync(join(root, CONTRACTS)) ? read(CONTRACTS) : "";
+  const functions = changed.includes(CONTRACTS) ? changedContracts(before(CONTRACTS), contractsNow) : [];
+  if (process.argv[2] === "list") {
+    console.log(
+      `Protected paths changed: ${paths.join(", ") || "none"}\nContracts changed: ${functions.map((name) => `\`${name}\``).join(", ") || "none"}`,
+    );
+  } else {
+    const files = changed.filter((file) => TESTS.test(file));
+    const now = files.filter((file) => existsSync(join(root, file))).flatMap((file) => testNames(read(file)));
+    const body = process.env.PR_BODY;
+    report([
+      ...lostTests(
+        files.flatMap((file) => testNames(before(file))),
+        now,
+        git("log", "--format=%B", `${base()}..HEAD`),
+      ),
+      ...(body ? unmentioned(body, paths, functions) : []),
+    ]);
+  }
+}

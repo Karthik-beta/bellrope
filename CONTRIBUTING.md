@@ -28,6 +28,7 @@ Lines that credit an AI tool as an author are rejected. The person who submits a
 
 - Keep to one concern, and link the issue.
 - Give the evidence: the command and its result.
-- List any protected path you change. The template shows how.
+- List any protected path and proof contract you change. `node tools/honesty.mjs list` prints them.
+- To remove or skip a test, add a line to the commit message: `Removed-test: NAME, #ISSUE reason`.
 
 By contributing, you agree that your work is licensed under both the MIT and Apache 2.0 licences.
