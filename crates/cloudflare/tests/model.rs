@@ -5,8 +5,9 @@ mod memory;
 use bellrope_cloudflare::journey::{fire_timers, handle};
 use bellrope_core::{Alert, Event, TIMER_MS};
 use memory::{now, Memory};
-use quint_connect::{quint_run, quint_test, switch, Driver, Result, State, Step};
+use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 
 /// The variables of the model.
 #[expect(
@@ -26,6 +27,22 @@ struct Model {
 struct Journey {
     host: Memory,
     accepted: bool,
+    covered: Covered,
+}
+
+/// The model's actions that were replayed. When the test ends, none may be missing.
+#[derive(Default)]
+struct Covered(BTreeSet<String>);
+
+impl Drop for Covered {
+    fn drop(&mut self) {
+        let all = ["fire", "fireThenCrash", "init", "receive", "receiveThenCrash"];
+        assert!(
+            std::thread::panicking() || self.0.iter().eq(all.iter()),
+            "only these were replayed: {:?}",
+            self.0
+        );
+    }
 }
 
 impl Journey {
@@ -68,8 +85,9 @@ impl Driver for Journey {
     type State = Model;
 
     fn step(&mut self, step: &Step) -> Result {
+        self.covered.0.insert(step.action_taken.clone());
         switch!(step {
-            init => *self = Self::default(),
+            init => (self.host, self.accepted) = (Memory::default(), false),
             receive => self.receive(None),
             receiveThenCrash => self.receive(Some(1)),
             fire => self.fire(false),
@@ -78,15 +96,7 @@ impl Driver for Journey {
     }
 }
 
-#[cfg_attr(
-    windows,
-    ignore = "Quint's Windows launcher drops the ^ that Quint Connect passes. CI runs this on Linux"
-)]
-#[quint_test(spec = "../../spec/alert.qnt", test = "everyActionTest")]
-fn every_action_matches_the_model() -> impl Driver {
-    Journey::default()
-}
-
+// Quint Connect 0.1.2 can't replay a scripted run from Quint 0.35, so random steps cover the actions.
 #[quint_run(spec = "../../spec/alert.qnt", max_samples = 100)]
 fn random_steps_match_the_model() -> impl Driver {
     Journey::default()
