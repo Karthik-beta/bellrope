@@ -16,6 +16,8 @@ export function problem(message) {
   const subject = text.split("\n")[0] ?? "";
   if (!SUBJECT.test(subject))
     return `"${subject}" does not follow "type: what changed". Types: ${TYPES.replaceAll("|", ", ")}`;
+  if (!/^Signed-off-by: \S.* <\S+@\S+>$/m.test(text))
+    return `"${subject}" has no sign-off. Run: mise run setup, then git commit --amend --no-edit`;
   if (AI.test(text)) return `"${subject}" credits an AI tool. Remove that line`;
   return undefined;
 }

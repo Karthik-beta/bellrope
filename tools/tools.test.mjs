@@ -11,6 +11,8 @@ import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
+import { secretsIn } from "./secrets.mjs";
+import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
 test("a change runs only the groups it can affect", () => {
@@ -18,6 +20,7 @@ test("a change runs only the groups it can affect", () => {
   assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), [
     "lint",
     "rust",
+    "supply",
     "model",
     "journey",
     "mutants",
@@ -32,14 +35,17 @@ test("a failure stays within 40 lines", () => {
   assert.equal(tail("x\n".repeat(500)).split("\n").length + 6 <= 40, true);
 });
 
+/** @param {string} text */
+const signed = (text) => problem(`${text}\n\nSigned-off-by: A <a@example.invalid>`);
+
 test("commit messages follow the format and credit no AI tool", () => {
-  assert.equal(problem("fix: count a repeated timer once"), undefined);
-  assert.equal(problem("feat(core)!: change the limit\n\nWhy it changed."), undefined);
-  assert.equal(problem("docs: describe how Claude and other agents call the API"), undefined);
+  assert.equal(signed("fix: count a repeated timer once"), undefined);
+  assert.equal(signed("feat(core)!: change the limit\n\nWhy it changed."), undefined);
+  assert.equal(signed("docs: describe how Claude and other agents call the API"), undefined);
   assert.match(problem("Fixed stuff") ?? "", /does not follow/);
   assert.match(problem(`fix: ${"x".repeat(81)}`) ?? "", /does not follow/);
-  assert.match(problem("fix: a thing\n\nCo-Authored-By: Claude <noreply@anthropic.com>") ?? "", /credits an AI tool/);
-  assert.match(problem("fix: a thing\n\nGenerated with Claude Code") ?? "", /credits an AI tool/);
+  assert.match(signed("fix: a thing\n\nCo-Authored-By: Claude <noreply@anthropic.com>") ?? "", /credits an AI tool/);
+  assert.match(signed("fix: a thing\n\nGenerated with Claude Code") ?? "", /credits an AI tool/);
 });
 
 test("version ranges are found", () => {
@@ -81,6 +87,8 @@ test("wrong tool versions are named", () => {
     "pnpm",
     "cargo-nextest",
     "cargo-machete",
+    "cargo-deny",
+    "cargo-llvm-cov",
     "cargo-mutants",
     "wasm-bindgen",
     "binaryen",
@@ -224,4 +232,30 @@ test("a vague request leads to the right place", () => {
     ([request, code]) => !search(request, all).some((entry) => entry.code === code || entry.text === code),
   );
   assert.deepEqual(missed, []);
+});
+
+test("secrets are found without repeating them", () => {
+  const token = ["ghp", "a1B2c3D4e5".repeat(4)].join("_");
+  const found = secretsIn(`+++ b/a.txt\n+key = ${token}\n-old = ${token}`);
+  assert.equal(found.length, 1);
+  assert.doesNotMatch(found.join(""), /a1B2/);
+  assert.equal(secretsIn("+++ b/crates/cloudflare/.dev.vars\n+x").length, 1);
+  assert.deepEqual(secretsIn('+++ b/a.js\n+const token = readToken("name");'), []);
+});
+
+test("a licence, or a release that is too new, can be refused", () => {
+  assert.equal(bannedLicences({ MIT: [{ name: "good" }], "AGPL-3.0": [{ name: "bad" }] }).length, 1);
+  const found = releases(read("Cargo.lock"), read("pnpm-lock.yaml"));
+  assert.ok(found.some(({ kind, name }) => kind === "cargo" && name === "vstd"));
+  assert.ok(found.some(({ kind, name }) => kind === "npm" && name === "@informalsystems/quint"));
+  const now = Date.parse("2026-12-26T00:00:00Z");
+  const release = {
+    kind: /** @type {const} */ ("npm"),
+    name: "x",
+    version: "1.0.0",
+    published: "2026-12-25T00:00:00Z",
+  };
+  assert.equal(tooNew([release], 7, now).length, 1);
+  assert.deepEqual(tooNew([release], 0, now), []);
+  assert.deepEqual(tooNew([{ ...release, published: "2026-12-01T00:00:00Z" }], 7, now), []);
 });

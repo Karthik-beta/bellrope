@@ -1,0 +1,14 @@
+name: Release dry run
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  files:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release.yml

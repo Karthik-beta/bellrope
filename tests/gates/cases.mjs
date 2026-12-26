@@ -5,7 +5,7 @@ const ADAPTER = "crates/cloudflare/src/journey.rs";
 const LOGIC = "count.saturating_add(1)";
 
 /**
- * `add` goes at the end of the file, or `find` is replaced by `put`. `message` commits the change with that message.
+ * `add` goes at the end of the file, or every `find` is replaced by `put`. `message` commits the change with that message.
  * @typedef {{ rule: string, check: string, expect: RegExp, file?: string, add?: string, find?: string, put?: string, message?: string }} Case
  * @type {Case[]}
  */
@@ -51,8 +51,40 @@ export const CASES = [
   {
     rule: "REP-4 credit for an AI tool",
     check: "commits",
-    message: "fix: a thing\n\nGenerated with Codex",
+    message: "fix: a thing\n\nGenerated with Codex\n\nSigned-off-by: A <a@example.invalid>",
     expect: /credits an AI tool/,
+  },
+  { rule: "COM-5 no sign-off", check: "commits", message: "fix: a thing", expect: /has no sign-off/ },
+  {
+    rule: "CI-6 secret",
+    check: "secrets",
+    file: "docs/notes.md",
+    add: ["ghp", "a1B2c3D4e5".repeat(4)].join("_"),
+    message: "docs: add notes",
+    expect: /looks like a GitHub token/,
+  },
+  {
+    rule: "BDG-4 untested code",
+    check: "coverage",
+    file: CORE,
+    add: `/// Never runs.\npub fn never(a: u8) -> u8 {\n    match a {\n${Array.from({ length: 60 }, (_, at) => `        ${at} => {\n            ${at + 1}\n        }`).join("\n")}\n        _ => 0,\n    }\n}`,
+    expect: /never|lib\.rs/,
+  },
+  {
+    rule: "CI-5 banned crate licence",
+    check: "crate-policy",
+    file: "deny.toml",
+    find: '"BSD-3-Clause", ',
+    put: "",
+    expect: /BSD-3-Clause/,
+  },
+  {
+    rule: "CI-5 vulnerable package",
+    check: "supply",
+    file: "pnpm-lock.yaml",
+    find: "8.2.1",
+    put: "7.5.24",
+    expect: /tar: .*high/,
   },
   {
     rule: "CHK-2 broken script",

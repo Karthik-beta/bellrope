@@ -16,6 +16,8 @@ const PROTECTED = [
   ".clusterfuzzlite/",
   ".devcontainer/",
   "mise.toml",
+  "deny.toml",
+  "REUSE.toml",
   "Cargo.toml",
   "rustfmt.toml",
   "tsconfig.json",

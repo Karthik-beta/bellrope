@@ -42,6 +42,7 @@ export function mismatches(wanted, installed, vstd) {
 /** Tools whose version command isn't "NAME --version". */
 const VERSION = new Map([
   ["rust", ["rustc", "--version"]],
+  ["cargo-llvm-cov", ["cargo", "llvm-cov", "--version"]],
   ["cargo-mutants", ["cargo", "mutants", "--version"]],
 ]);
 

@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # New vulnerabilities appear without a change here.
+  schedule:
+    - cron: "11 5 * * 1"
 
 permissions: {}
 
@@ -13,7 +16,7 @@ concurrency:
 
 env:
   CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-  CHECK_ALL: ${{ github.event_name == 'push' }}
+  CHECK_ALL: ${{ github.event_name != 'pull_request' }}
 
 jobs:
   plan:
@@ -62,14 +65,25 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
 
+  licences:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
   # The only check that main needs to require. It fails unless every job passed.
   passed:
     if: always()
-    needs: [plan, check]
+    needs: [plan, check, licences]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
       - env:
-          RESULTS: ${{ needs.plan.result }} ${{ needs.check.result }}
-        run: test "$RESULTS" = "success success"
+          RESULTS: ${{ needs.plan.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
+        run: test "$RESULTS" = "success success success"

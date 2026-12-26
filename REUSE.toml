@@ -1,0 +1,31 @@
+version = 1
+SPDX-PackageName = "Bellrope"
+SPDX-PackageDownloadLocation = "https://github.com/Karthik-beta/bellrope"
+
+# Every folder is named here, so a file in a new place fails until someone states its licence (BDG-3).
+[[annotations]]
+path = [
+  "crates/**",
+  "docs/**",
+  "fuzz/**",
+  "spec/**",
+  "tests/**",
+  "tools/**",
+  ".claude/**",
+  ".clusterfuzzlite/**",
+  ".devcontainer/**",
+  ".github/**",
+  ".editorconfig",
+  ".gitattributes",
+  ".gitignore",
+  ".oxfmtrc.json",
+  ".oxlintrc.json",
+  "*.cff",
+  "*.json",
+  "*.lock",
+  "*.md",
+  "*.toml",
+  "*.yaml",
+]
+SPDX-FileCopyrightText = "2026 Bellrope contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
