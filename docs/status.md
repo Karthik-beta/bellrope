@@ -2,7 +2,7 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Next:** agree what the engine promises, and model it before any code is written.
+**Next:** [what the engine promises](engine.md) is approved, and its model is checked. The cost of one storage object for each alert is measured next, then the requirements are written.
 
 ## Waiting for the maintainer
 
