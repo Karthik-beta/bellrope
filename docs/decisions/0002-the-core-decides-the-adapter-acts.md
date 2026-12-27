@@ -1,6 +1,6 @@
 # ADR-0002: The core decides, the adapter acts
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 26 December 2026
 **Governs:** ARC-1 to ARC-6, `crates/core/`, `crates/cloudflare/`
 
