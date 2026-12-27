@@ -52,7 +52,7 @@ function current(path) {
  * @returns {string | undefined} what went wrong
  */
 function reject(example, start) {
-  const { rule, check, file, add, find, put, message, expect } = example;
+  const { rule, check, file, add, find, put, message, env: extra, expect } = example;
   if (file) {
     const path = join(copy, file);
     const before = current(path);
@@ -62,7 +62,7 @@ function reject(example, start) {
     inCopy("add", "--all");
   }
   if (message) inCopy("commit", "--quiet", "--allow-empty", "--message", message);
-  const env = { ...process.env, CHECK_BASE: start, CARGO_TARGET_DIR: join(root, "target", "gates", "cargo") };
+  const env = { ...process.env, CHECK_BASE: start, CARGO_TARGET_DIR: join(root, "target", "gates", "cargo"), ...extra };
   const run = spawnSync(process.execPath, ["tools/check.mjs", "only", check], { cwd: copy, env, encoding: "utf8" });
   const output = run.stdout + run.stderr;
   inCopy("reset", "--quiet", "--hard", start);

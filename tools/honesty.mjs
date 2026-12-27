@@ -1,5 +1,5 @@
 // Makes weakened checks visible: protected paths, removed tests and changed contracts (CHT-1, CHT-2, CHT-4).
-// Usage: honesty.mjs [list]. CI gives the pull request's text in PR_BODY. Without it, only tests are checked.
+// Usage: honesty.mjs [list]. CI sets PR_BODY to the pull request's text, even an empty one. When it isn't set, only tests are checked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
@@ -19,6 +19,7 @@ export const PROTECTED = [
   "deny.toml",
   "REUSE.toml",
   "Cargo.toml",
+  "pnpm-workspace.yaml",
   "rustfmt.toml",
   "tsconfig.json",
   "knip.json",
@@ -29,9 +30,15 @@ export const PROTECTED = [
 const TESTS = /^(crates\/[^/]+\/(tests|src)|tests|tools)\/.*\.(rs|ts|mjs)$/;
 const CONTRACTS = "crates/core/src/lib.rs";
 
-/** @param {string[]} changed */
-export const protectedIn = (changed) =>
-  PROTECTED.filter((path) => changed.some((file) => (path.endsWith("/") ? file.startsWith(path) : file === path)));
+/** Ignores upper and lower case, because Windows and macOS open the same file either way.
+ * @param {string[]} changed */
+export const protectedIn = (changed) => {
+  const files = changed.map((file) => file.toLowerCase());
+  return PROTECTED.filter((path) => {
+    const wanted = path.toLowerCase();
+    return files.some((file) => (path.endsWith("/") ? file.startsWith(wanted) : file === wanted));
+  });
+};
 
 /**
  * The names of the tests that run. A skipped test isn't listed, so skipping one counts as removing it.
@@ -137,7 +144,7 @@ if (isMain(import.meta.url)) {
         now,
         git("log", "--format=%B", `${base()}..HEAD`),
       ),
-      ...(body ? unmentioned(body, paths, functions) : []),
+      ...(body !== undefined ? unmentioned(body, paths, functions) : []),
     ]);
   }
 }

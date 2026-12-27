@@ -26,18 +26,21 @@ jobs:
       contents: read
     outputs:
       groups: ${{ steps.jobs.outputs.groups }}
+      minutes: ${{ steps.jobs.outputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: jobs
-        run: echo "groups=$(node tools/check.mjs jobs)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "groups=$(node tools/check.mjs jobs)" >> "$GITHUB_OUTPUT"
+          echo "minutes=$(node -p 'require("./budgets.json").check.ciMinutes')" >> "$GITHUB_OUTPUT"
 
   check:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     permissions:
       contents: read
     strategy:
@@ -63,7 +66,10 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
+        # Only a pull request has a description. An empty one still counts (CHT-1).
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
+          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
 
   licences:
     runs-on: ubuntu-24.04

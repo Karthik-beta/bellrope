@@ -70,7 +70,10 @@ fn simulate(seed: u64) -> Outcome {
 
 #[test]
 fn no_accepted_alert_is_lost_or_counted_twice() {
-    for seed in 0..500 {
+    // The nightly check asks for more (CHK-3).
+    let seeds: u64 = std::env::var("BELLROPE_SEEDS")
+        .map_or(500, |text| text.parse().expect("BELLROPE_SEEDS must be a whole number"));
+    for seed in 0..seeds {
         simulate(seed);
     }
 }

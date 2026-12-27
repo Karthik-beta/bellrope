@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
 import { CHECKS, groupsFor, tail } from "./check.mjs";
@@ -10,7 +14,7 @@ import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmenti
 import { finding } from "./finish.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
-import { read } from "./lib.mjs";
+import { git, lines, read, root } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
@@ -31,6 +35,7 @@ test("a change runs only the groups it can affect", () => {
     "gates-slow",
     "proof",
   ]);
+  assert.ok(groupsFor([".claude/skills/navigation/.lsp.json"]).includes("journey"));
   assert.equal(groupsFor(["tools/check.mjs"]).length, new Set(CHECKS.map((check) => check.group)).size);
 });
 
@@ -49,6 +54,23 @@ test("commit messages follow the format and credit no AI tool", () => {
   assert.match(problem(`fix: ${"x".repeat(81)}`) ?? "", /does not follow/);
   assert.match(signed("fix: a thing\n\nCo-Authored-By: Claude <noreply@anthropic.com>") ?? "", /credits an AI tool/);
   assert.match(signed("fix: a thing\n\nGenerated with Claude Code") ?? "", /credits an AI tool/);
+});
+
+/** @param {object} budget @returns {string[]} */
+const budgetNames = (budget) =>
+  Object.entries(budget).flatMap(([name, value]) =>
+    name.startsWith("$") ? [] : typeof value === "object" ? budgetNames(/** @type {object} */ (value)) : [name],
+  );
+
+test("every budget is read by a script or by CI", () => {
+  const readers = lines(git("ls-files", "tools/*.mjs", ".github/workflows"))
+    .filter((file) => !file.endsWith(".test.mjs"))
+    .map(read)
+    .join("\n");
+  const unread = budgetNames(/** @type {object} */ (JSON.parse(read("budgets.json")))).filter(
+    (name) => !new RegExp(`\\b${name}\\b`).test(readers),
+  );
+  assert.deepEqual(unread, []);
 });
 
 test("version ranges are found", () => {
@@ -192,6 +214,7 @@ test("a removed or skipped test needs a reason", () => {
 
 test("protected paths and changed contracts must be named", () => {
   assert.deepEqual(protectedIn(["tools/x.mjs", "README.md", "spec/alert.qnt"]), ["spec/", "tools/"]);
+  assert.deepEqual(protectedIn(["pnpm-workspace.yaml"]), ["pnpm-workspace.yaml"]);
   const core = read("crates/core/src/lib.rs");
   assert.deepEqual(changedContracts(core, core), []);
   assert.deepEqual(changedContracts(core, core.replace("next <= limit,", "")), ["next_count"]);
@@ -303,6 +326,17 @@ test("an agent is refused what only the maintainer may do", () => {
     "git commit --no-verify -m x",
     "cat crates/cloudflare/.dev.vars",
     "cp .env /tmp/x",
+    "gh pr -R a/b merge 12",
+    "gh pr --repo=a/b merge 12",
+    'gh pr "merge" 12',
+    'git push "--force"',
+    "git push origin HEAD:refs/heads/main",
+    'npx wrangler "deploy"',
+    "cat .dev.var*",
+    "cat .env*",
+    "node -e 'readFileSync(\".env\")'",
+    "git commit -n -m x",
+    "git commit -anm x",
   ];
   for (const command of denied) assert.ok(refusal({ tool_name: "Bash", tool_input: { command } }, true), command);
   const allowed = [
@@ -312,15 +346,35 @@ test("an agent is refused what only the maintainer may do", () => {
     "mise run check:fast",
     "cargo test",
     "node -e 'process.env.HOME'",
+    "gh pr create --title 'fix: merge two lists'",
+    "gh pr view 12",
+    "git commit --no-edit --amend",
+    "git log -n 5",
+    "ls .devcontainer/*",
   ];
   for (const command of allowed)
     assert.equal(refusal({ tool_name: "Bash", tool_input: { command } }, false), undefined, command);
+});
+
+test("an agent can't merge with a connector", () => {
+  const settings = /** @type {{ hooks: { PreToolUse: { matcher: string }[] } }} */ (
+    JSON.parse(read(".claude/settings.json"))
+  );
+  const matcher = new RegExp(`^(?:${settings.hooks.PreToolUse[0]?.matcher})$`);
+  const merges = ["merge_pull_request", "MergePullRequest", "EnablePullRequestAutoMerge", "set_auto_merge"];
+  for (const name of merges.map((merge) => `mcp__x__${merge}`)) {
+    assert.match(name, matcher);
+    assert.ok(refusal({ tool_name: name }, true), name);
+  }
+  const reading = { tool_name: "mcp__x__pull_request_read", tool_input: { file_path: "tools/check.mjs" } };
+  assert.equal(refusal(reading, false), undefined);
 });
 
 test("protected files are closed until the maintainer opens them", () => {
   const edit = { tool_name: "Edit", tool_input: { file_path: "budgets.json" } };
   assert.match(refusal(edit, false) ?? "", /budgets\.json is protected/);
   assert.equal(refusal(edit, true), undefined);
+  assert.match(refusal({ ...edit, tool_input: { file_path: "Tools/check.mjs" } }, false) ?? "", /tools\/ is protected/);
   assert.equal(refusal({ ...edit, tool_name: "Read" }, false), undefined);
   assert.equal(refusal({ tool_name: "Write", tool_input: { file_path: "README.md" } }, false), undefined);
   assert.ok(refusal({ tool_name: "Read", tool_input: { file_path: "crates/cloudflare/.dev.vars" } }, true));
@@ -341,4 +395,39 @@ test("a protected file changed by any other way is noticed at the end", () => {
   assert.match(finding(["tools/check.mjs", "README.md"], false) ?? "", /tools\/ is protected/);
   assert.equal(finding(["tools/check.mjs"], true), undefined);
   assert.equal(finding(["README.md"], false), undefined);
+});
+
+test("a protected change that is already committed is noticed at the end, once", () => {
+  const copy = mkdtempSync(join(tmpdir(), "bellrope-"));
+  /** @param {string[]} args */
+  const inCopy = (...args) => {
+    const run = spawnSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.invalid", ...args], { cwd: copy });
+    assert.equal(run.status, 0, String(run.stderr));
+  };
+  /** @param {object} event */
+  const finish = (event, unlock = "") => {
+    const env = { ...process.env, CHECK_BASE: "", BELLROPE_UNLOCK: unlock };
+    const input = JSON.stringify(event);
+    return spawnSync(process.execPath, ["tools/finish.mjs"], { cwd: copy, env, input, encoding: "utf8" });
+  };
+  try {
+    for (const name of ["finish", "guard", "honesty", "lib"])
+      cpSync(join(root, `tools/${name}.mjs`), join(copy, `tools/${name}.mjs`));
+    inCopy("init", "--quiet");
+    inCopy("add", "--all");
+    inCopy("commit", "--quiet", "--message", "one");
+    assert.equal(finish({}).status, 0, "without origin/main there is nothing to compare with");
+    inCopy("update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(copy, "budgets.json"), "{}");
+    inCopy("add", "--all");
+    inCopy("commit", "--quiet", "--message", "two");
+    const sent = finish({});
+    assert.equal(sent.status, 2);
+    assert.match(sent.stderr, /budgets\.json is protected[\s\S]*committed on this branch/);
+    assert.doesNotMatch(sent.stderr, /aren't committed/);
+    assert.equal(finish({ stop_hook_active: true }).status, 0);
+    assert.equal(finish({}, "1").status, 0);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });
