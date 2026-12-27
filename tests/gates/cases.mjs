@@ -380,6 +380,15 @@ export const CASES = [
     expect: /PRF-3|not allowed/,
   },
   {
+    // The scan for shortcuts misses this one, so only Verus's own flag rejects it.
+    rule: "PRF-2 hidden shortcut",
+    check: "proof",
+    file: CORE,
+    find: "/// Returns the next count",
+    put: "#[cfg_attr(all(), verifier::external_body)]\n/// Returns the next count",
+    expect: /external_body.*no-cheating|no-cheating.*external_body/,
+  },
+  {
     rule: "PRF-3 axiom",
     check: "proof",
     file: CORE,
