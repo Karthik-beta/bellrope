@@ -127,6 +127,13 @@ export const CASES = [
     expect: /isn't defined/,
   },
   {
+    rule: "DOC-8 unknown code in a script",
+    check: "documents",
+    file: "tools/bad.mjs",
+    add: ["// See ARC", "99."].join("-"),
+    expect: /tools\/bad\.mjs: .* isn't defined/,
+  },
+  {
     rule: "AGT-1 long instructions",
     check: "documents",
     file: "AGENTS.md",

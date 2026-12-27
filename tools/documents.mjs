@@ -104,13 +104,7 @@ if (isMain(import.meta.url)) {
   const coded = documents.filter(([file]) => file === "PROOFS.md" || file.startsWith("docs/"));
   /** @type {[string, string][]} */
   const users = files
-    .filter(
-      (file) =>
-        /\.(md|mjs|ts|rs|toml|yml|qnt)$/.test(file) &&
-        !HISTORY.test(file) &&
-        !file.startsWith("tools/") &&
-        !file.startsWith("tests/gates/"),
-    )
+    .filter((file) => /\.(md|mjs|ts|rs|toml|yml|qnt)$/.test(file) && !HISTORY.test(file))
     .map((file) => [file, read(file)]);
   const tasks = [...read("mise.toml").matchAll(/^\[tasks\."?([\w:-]+)"?\]$/gm)].map(([, task = ""]) => task);
   const { agents } = /** @type {{ agents: { instructionLines: number } }} */ (JSON.parse(read("budgets.json")));
