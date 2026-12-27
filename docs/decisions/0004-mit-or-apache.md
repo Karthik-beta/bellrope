@@ -1,6 +1,6 @@
 # ADR-0004: MIT or Apache 2.0
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 26 December 2026
 **Governs:** `LICENSE-MIT`, `LICENSE-APACHE`, COM-5
 

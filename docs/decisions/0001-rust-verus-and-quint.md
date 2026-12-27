@@ -1,6 +1,6 @@
 # ADR-0001: Rust, Verus and Quint
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 26 December 2026
 **Governs:** PRF-1 to PRF-9, `crates/core/`, `spec/`
 

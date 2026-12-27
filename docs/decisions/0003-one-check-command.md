@@ -1,6 +1,6 @@
 # ADR-0003: One check command and pinned tools
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 26 December 2026
 **Governs:** TOOL-1 to TOOL-5, CHK-1 to CHK-7, CI-1 to CI-3, `mise.toml`, `tools/check.mjs`
 

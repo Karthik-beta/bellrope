@@ -22,7 +22,7 @@ Karthik’s goals for the project:
 
 The guiding rule is **over-verified, not over-complicated**. Extra effort goes into proofs, tests and tooling. The running system stays as small as possible, because every moving part is another way to lose an alert.
 
-The design rule is **keep the idea, drop the antique**. The name is old, but nothing people see or use should be: no brass bells, wood, sepia or vintage fonts. The rope becomes one live line, a signal travelling from an agent to a person. This rule guides later phases. Phase 0 still contains no visual design.
+The design rule is **keep the idea, drop the antique**. The name is old, but nothing people see or use should be: no brass bells, wood, sepia or vintage fonts. The rope becomes one live line, a signal travelling from an agent to a person. This rule guides later phases. Phase 0 builds no page or screen. A proposed design system for later phases is kept in `docs/design/`.
 
 ## What is decided
 
@@ -80,7 +80,7 @@ The bar is 10/10 for the architecture and for everything else. A score only mean
 - Any notification channel, such as Telegram, email or web push
 - Any user interface, sign-in or team management
 - Publishing packages, announcing the project or inviting users
-- The landing page, public documentation site, logo and visual design
+- The landing page, public documentation site and final logo. The design system in `docs/design/` is a proposal
 - Bindings the skeleton doesn’t need, such as D1, R2, KV and Queues
 
 **The throwaway example.** Phase 0 needs something to prove, but must not decide product behaviour. It uses a bounded counter: given a count and a limit, return the next count, never above the limit. Phase 1 deletes it.
@@ -422,7 +422,7 @@ This layout doesn’t settle the library and app split. A later app or package w
 
 ## Tool versions
 
-Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin is the newest stable release on that date. Pins stay exact, and the agent may move to a newer release whenever the full check passes with it.
+Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin is the newest stable release on that date, except Rust, which has to be the version that Verus asks for. Pins stay exact, and the agent may move to a newer release whenever the full check passes with it.
 
 | Tool | Used for | Pin |
 | --- | --- | --- |
@@ -441,7 +441,6 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 | Oxlint | Lint | 1.99.0 |
 | oxlint-tsgolint | Type-aware lint, if tsrs doesn’t cover it | 7.1.2000 |
 | Oxfmt | Format | 0.84.0 |
-| Vitest | TypeScript tests | 5.1.2 |
 | Knip | Unused code | 6.58.0 |
 | pnpm | Packages | 12.31.0 |
 | proptest | Property tests | 1.12.0 |
@@ -452,6 +451,14 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 | cargo-machete | Unused crates | 0.10.1 |
 | zizmor | CI security lint | 1.33.1 |
 | typos-cli | Spelling | 1.53.0 |
+| cargo-llvm-cov | Test coverage | 0.9.4 |
+| Apalache | Checks every state of the model. Used by Quint | 0.62.4 |
+| Quint evaluator | Runs the model. Used by Quint | 0.8.0 |
+| Java (Temurin) | Runs Apalache | 25.0.5 |
+| serde, anyhow | Used by the trace replay test only | 1.0.230, 1.0.105 |
+| arbitrary, libfuzzer-sys | Used by the fuzz targets only | 1.5.0, 0.4.13 |
+
+TypeScript tests use the test runner that comes with Node.js.
 
 **Version notes.** This Verus release asks for Rust 1.100.1 exactly, so the two are updated together. Milestone 1 [confirmed that Verus, `vstd` and Rust work together](https://github.com/Karthik-beta/bellrope/issues/2#issuecomment-8088092849) at these versions. `worker` 0.10.0 came out on 25 December and worked in milestone 1, and 0.9.0 remains the fallback. `worker-build` downloads wasm-bindgen and Binaryen itself unless it is given a copy, so both are pinned here.
 
@@ -529,8 +536,23 @@ If step 9 uncovers a new must-have, repeat from step 4 for that finding only. Th
 
 | ID | Finding | Add, change or remove | Benefit | Cost and upkeep | Risk if skipped | Recommendation | Karthik’s decision |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-1 |  |  |  |  |  |  |  |
-| F-2 |  |  |  |  |  |  |  |
+| F-1 | A saved alert could stay uncounted for good: one failing alert stopped the others, and Cloudflare gives up on a failing alarm | Change | No alert is lost without a word | Small | Phase 1 copies the fault | Must have | Approved, built in #41 |
+| F-2 | An empty pull request description skipped the protected-path and contract checks | Change | The main rule against weakened checks holds | One line and two broken examples | Checks can be weakened unseen | Must have | Approved, built in #43 |
+| F-3 | The nightly deep check (CHK-3) didn’t exist | Add | Rare faults are found at night | One CI job | A requirement is unmet | Must have | Approved, built in #43 |
+| F-4 | Two limits in `budgets.json` were read by no script | Change | Every listed limit is real | None | A limit looks enforced and isn’t | Must have | Approved, built in #43 |
+| F-5 | `docs/design/` holds visual design, which this document excluded | Change this document | The plan matches the repository | None | Readers can’t trust the scope | Must have | Approved, version 0.18 |
+| F-6 | The contract of `decide` allowed a wrong time or a wrong first state | Change | The proof says what is meant | None | A proof claims too much | Good to have | Approved, built in #41 |
+| F-7 | The agent guard could be passed with quotes, other word orders or a connector’s merge tool | Change | Fewer accidents | Small | An agent merges or deploys by mistake | Good to have | Approved, built in #43 |
+| F-8 | `PROOFS.md` and the failure list promised more than was shown | Change | Honest claims | None | Trust | Good to have | Approved, built in #41 |
+| F-9 | The alarm code isn’t covered by the model, the simulation or the planted bugs | Add | The riskiest code is tested harder | Medium | A fault there shows late | Good to have | Postponed to Phase 1, because this example is deleted there |
+| F-10 | Nothing notices an overdue timer when no request comes (FAIL-3) | Add | No alert depends on one mechanism | Medium | An alert waits unseen | Good to have | Postponed to Phase 1, as a requirement of the engine |
+| F-11 | Limits on requests, and a secret for each sender | Add | Less abuse | Medium | Fake alerts in an example | Not worth it: the example is thrown away | Rejected for Phase 0 |
+| F-12 | Remove the wiki copy, the issue format check, or code navigation | Remove | Less to maintain | None | A requirement would be dropped | Not worth it: each is small and meets a requirement | Rejected |
+| F-13 | A change to documents took 3 to 6 minutes in CI, and the limit is 2. The first failing unit test showed after 7 minutes, and the limit is 5 (CHK-7). Each job builds the container first | Change | Faster answers | Medium: build the container once for each run | Waiting, not wrong results | Good to have | Approved as the first task after Phase 0. The limit stays, and is missed until then |
+| F-14 | The quick local check took 48 to 70 seconds on this laptop when scripts changed (CHK-1) | Change | Faster work | Small | Checks get skipped | Good to have | Approved, together with F-13 |
+| F-15 | No broken example showed that Verus’s own check for shortcuts works | Add | A lost flag is noticed | One example | A cheated proof passes | Must have | Approved, built in its own pull request |
+
+The review looked at commit `e63d41d` on 27 December 2026. Karthik delegated the decisions to the agent on the same day, and can change any of them.
 
 Recommendations use three values:
 
@@ -594,3 +616,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.15 | 26 December 2026 | Repository recorded, and Phase 0 cleared to start | Start approved by Karthik |
 | 0.16 | 26 December 2026 | Workspace moved to the D: drive, with milestone 1 run directly on Windows | D: drive only: decided by Karthik |
 | 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Approved by Karthik |
+| 0.18 | 27 December 2026 | End-of-phase review: findings and decisions recorded, scope of visual design corrected, and the version table completed | Decisions delegated by Karthik |
