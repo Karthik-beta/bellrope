@@ -43,6 +43,11 @@ fn a_plan_without_options_runs_once_and_never_returns() {
 }
 
 #[test]
+fn one_run_can_be_written_out() {
+    assert_eq!(good("step a 5m\nrepeat 1").plan, good("step a 5m").plan);
+}
+
+#[test]
 fn the_largest_plan_is_accepted() {
     let file = good(&format!("{}repeat 3\n", "step alex 1m\n".repeat(40)));
     assert_eq!((file.plan.waits_ms.len(), file.plan.steps_per_pass), (120, 40));

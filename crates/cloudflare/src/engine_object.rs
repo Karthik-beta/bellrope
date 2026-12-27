@@ -2,7 +2,7 @@
 
 use crate::log;
 use crate::open_alerts;
-use crate::pager::{handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS};
+use crate::pager::{alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS};
 use crate::plan_file;
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
@@ -309,8 +309,9 @@ impl Host for CloudflareHost<'_> {
             return Ok(());
         }
         let set = self.storage.get_alarm().await?.and_then(|set| u64::try_from(set).ok());
-        if set.is_none_or(|set| at_ms < set) {
-            let wait = Duration::from_millis(at_ms.saturating_sub(self.now_ms()));
+        let now_ms = self.now_ms();
+        if let Some(at_ms) = alarm_at(set, at_ms, now_ms) {
+            let wait = Duration::from_millis(at_ms.saturating_sub(now_ms));
             self.storage.set_alarm(wait).await?;
         }
         Ok(())
