@@ -4,23 +4,24 @@ Bellrope will be an open-source on-call pager. It is in Phase 0: the workshop is
 
 ## Find your way
 
-| You need | Read |
-| --- | --- |
-| Where the work stands | [docs/status.md](docs/status.md) |
-| One requirement, decision, threat, failure or proof | Run `mise run find -- ARC-1` |
-| The right place for a vague request | Run `mise run find -- "timer counted twice"` |
-| What may depend on what | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| How to do a common job, and when it is done | [docs/guides/recipes.md](docs/guides/recipes.md) |
-| Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md) |
-| How to send an alert to the skeleton | [docs/guides/skeleton.md](docs/guides/skeleton.md) |
-| What is proven, assumed and only tested | [PROOFS.md](PROOFS.md) |
-| Every requirement | [docs/prd.md](docs/prd.md). Look up a code instead of reading it all |
+| You need                                            | Read                                                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Where the work stands                               | [docs/status.md](docs/status.md)                                                                                                                       |
+| One requirement, decision, threat, failure or proof | Run `mise run find -- ARC-1`                                                                                                                           |
+| The right place for a vague request                 | Run `mise run find -- "timer counted twice"`                                                                                                           |
+| What may depend on what                             | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                                                                     |
+| Where code is defined and used                      | Search for the name, then ask the LSP tool at that place. Each language starts at its first use: if the answer is empty, wait 20 seconds and ask again |
+| How to do a common job, and when it is done         | [docs/guides/recipes.md](docs/guides/recipes.md)                                                                                                       |
+| Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md)                                                                                                       |
+| How to send an alert to the skeleton                | [docs/guides/skeleton.md](docs/guides/skeleton.md)                                                                                                     |
+| What is proven, assumed and only tested             | [PROOFS.md](PROOFS.md)                                                                                                                                 |
+| Every requirement                                   | [docs/prd.md](docs/prd.md). Look up a code instead of reading it all                                                                                   |
 
 Folders with rules of their own have their own `AGENTS.md`. Read it before you change anything there.
 
 ## Turn the request into a task card
 
-Write this down before you start, then carry on without waiting:
+Start your answer with this card, then carry on without waiting. Write one for a small job, or one that needs a question, too:
 
 - **Goal:** what is true afterwards
 - **Files:** what you expect to change
@@ -33,11 +34,11 @@ Ask one question, with options and your recommendation, only when the answer cha
 
 1. Write the test or the contract first, and see it fail.
 2. Make the smallest change that passes.
-3. Run `mise run check:fast`. It checks what you changed.
+3. Run `mise run check:fast`. It checks what you changed. For one tool, use `mise exec -- cargo test`, so that it finds the pinned versions.
 4. Open a small pull request that links its issue and shows the change running. More than 400 changed lines need a reason. CI runs the full check, and only that result counts.
 5. If CI fails on a finished change, repair it once. If it fails again, stop and report.
 
-An agent's session can't edit protected paths. The maintainer opens them by starting it with `BELLROPE_UNLOCK=1`.
+An agent's session can't edit or commit protected paths, and a script must not change them either. The maintainer opens them by starting it with `BELLROPE_UNLOCK=1`.
 
 ## Never
 

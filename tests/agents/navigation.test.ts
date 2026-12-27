@@ -16,7 +16,7 @@ interface Server {
 interface Place {
   uri: string;
 }
-const servers = JSON.parse(readFileSync(join(root, ".claude/plugins/navigation/.lsp.json"), "utf8")) as Record<
+const servers = JSON.parse(readFileSync(join(root, ".claude/skills/navigation/.lsp.json"), "utf8")) as Record<
   string,
   Server
 >;

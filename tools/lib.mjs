@@ -23,10 +23,10 @@ export function base() {
   return git("merge-base", "HEAD", "origin/main");
 }
 
-/** Every file that differs from the base, including work that is not committed. */
-export const changedFiles = () => [
+/** Every file that differs from the base, or from another commit, including work that is not committed. */
+export const changedFiles = (from = base()) => [
   ...new Set([
-    ...lines(git("diff", "--name-only", "--no-renames", base())),
+    ...lines(git("diff", "--name-only", "--no-renames", from)),
     ...lines(git("ls-files", "--others", "--exclude-standard")),
   ]),
 ];

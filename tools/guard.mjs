@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { protectedIn } from "./honesty.mjs";
-import { isMain, root } from "./lib.mjs";
+import { changedFiles, isMain, root } from "./lib.mjs";
 
 /** @type {[RegExp, string][]} */
 const COMMANDS = [
@@ -27,31 +27,41 @@ const COMMANDS = [
 ];
 const SECRET =
   /(?:^|[\s"'=/\\])(?:\.dev\.vars|\.env(?:\.[\w-]+)?|id_(?:rsa|ed25519)|[\w.-]+\.(?:pem|p12|pfx))(?=$|[\s"';|&)])/;
+const COMMIT = /\bgit\b[^;&|\n]*\scommit\b/;
 
 /** @typedef {{ tool_name?: string, tool_input?: { command?: string, file_path?: string, notebook_path?: string } }} Call */
+
+/** @param {string[]} files */
+export const closed = (files) => {
+  const found = protectedIn(files);
+  return found.length > 0
+    ? `${found.join(", ")} is protected (CHT-1). Say what should change, and let the maintainer start the session with BELLROPE_UNLOCK=1`
+    : undefined;
+};
 
 /**
  * Why an action is refused, or nothing if it may run.
  * @param {Call} call
  * @param {boolean} unlocked whether the maintainer opened the protected paths for this session
+ * @param {string[]} [uncommitted] the files that a commit could take in
  * @returns {string | undefined}
  */
-export function refusal({ tool_name: tool = "", tool_input: input = {} }, unlocked) {
+export function refusal({ tool_name: tool = "", tool_input: input = {} }, unlocked, uncommitted = []) {
   const command = input.command ?? "";
   const file = input.file_path ?? input.notebook_path ?? "";
   const rule = COMMANDS.find(([pattern]) => pattern.test(command));
   if (rule) return rule[1];
   if (SECRET.test(command) || SECRET.test(file)) return "Files like this hold secrets, and stay closed";
-  if (!file || tool === "Read" || unlocked) return undefined;
-  const path = relative(root, resolve(root, file)).replaceAll("\\", "/");
-  const found = protectedIn([path]);
-  return found.length > 0
-    ? `${found.join(", ")} is protected (CHT-1). Say what should change, and let the maintainer start the session with BELLROPE_UNLOCK=1`
-    : undefined;
+  if (unlocked) return undefined;
+  if (COMMIT.test(command)) return closed(uncommitted);
+  if (!file || tool === "Read") return undefined;
+  return closed([relative(root, resolve(root, file)).replaceAll("\\", "/")]);
 }
 
 if (isMain(import.meta.url)) {
-  const why = refusal(/** @type {Call} */ (JSON.parse(readFileSync(0, "utf8"))), process.env.BELLROPE_UNLOCK === "1");
+  const call = /** @type {Call} */ (JSON.parse(readFileSync(0, "utf8")));
+  const uncommitted = COMMIT.test(call.tool_input?.command ?? "") ? changedFiles("HEAD") : [];
+  const why = refusal(call, process.env.BELLROPE_UNLOCK === "1", uncommitted);
   if (why) {
     console.error(why);
     process.exitCode = 2;
