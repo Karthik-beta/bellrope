@@ -25,7 +25,7 @@ const entries = (id: string): { step?: string; version?: string }[] =>
     .filter((line) => line.includes(`"alert_id":"${id}"`))
     .map((line) => JSON.parse(line.slice(line.indexOf("{"), line.lastIndexOf("}") + 1)) as { step?: string });
 
-before(start);
+before(() => start());
 after(clean);
 
 test("a request without the right secret is refused and saves nothing", async () => {

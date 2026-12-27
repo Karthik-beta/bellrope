@@ -1,9 +1,13 @@
 //! The adapter: carries out the core's decisions on Cloudflare Workers.
 //!
-//! [`journey`] holds the steps and knows nothing about Cloudflare. Only the `cloudflare` module,
-//! which is built for WebAssembly, touches the `worker` crate.
+//! [`pager`] holds the steps of the engine, and [`journey`] those of the example. Neither knows about Cloudflare. Only `cloudflare` and `engine_object`,
+//! which are built for WebAssembly, touch the `worker` crate.
 
 pub mod journey;
+pub mod pager;
+pub mod saved;
 
 #[cfg(target_arch = "wasm32")]
 mod cloudflare;
+#[cfg(target_arch = "wasm32")]
+mod engine_object;

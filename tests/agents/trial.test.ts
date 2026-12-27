@@ -8,7 +8,7 @@ import { misleading, trial } from "./trial.ts";
 
 const follow = [process.execPath, fileURLToPath(new URL("follow.mjs", import.meta.url))];
 
-before(start);
+before(() => start());
 after(clean);
 
 test("the guide's commands send an alert and confirm it", async () => {

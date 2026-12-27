@@ -1,6 +1,10 @@
-//! Replays random histories of the Quint model in `spec/engine.qnt` against the core (KEEP-1).
+//! Replays random histories of the Quint model in `spec/engine.qnt` against the journey and the core (KEEP-1).
 
-use bellrope_core::engine::{decide, Action, Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
+mod pocket;
+
+use bellrope_cloudflare::pager::handle;
+use bellrope_core::engine::{decide, Answer, Entry, Event, Place, Plan, Status, Timer};
+use pocket::{now, Pocket, Stop};
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -59,13 +63,12 @@ struct Seen {
     failed: BTreeSet<Spot>,
 }
 
-/// A host in memory. It carries out actions one at a time, and can stop between any two.
+/// The program, and what the engine can't see.
 #[derive(Default)]
 struct Host {
-    alert: Option<Alert>,
-    timers: BTreeSet<Spot>,
+    pocket: Pocket,
     sending: BTreeSet<Spot>,
-    seen: Seen,
+    accepted: bool,
     covered: Covered,
 }
 
@@ -98,48 +101,37 @@ impl Drop for Covered {
 
 impl Host {
     /// Handles an event. `stop` says where the program stops, as in the model.
-    fn handle(&mut self, returns: bool, event: Event, stop: &str) {
+    fn handle(&mut self, event: Event, stop: &str) {
         self.covered.0.insert(format!("stop:{stop}"));
-        let plan = Plan {
-            waits_ms: vec![1_000; 3],
-            return_after_ms: returns.then_some(5_000),
-        };
-        for action in decide(&plan, self.alert, event).actions() {
-            match action {
-                Action::SetTimer { timer, .. } => {
-                    self.timers.insert(spot(timer));
-                }
-                Action::Save { .. } if stop == "beforeSaving" => return self.sending.clear(),
-                Action::Save { alert, entry, at } => {
-                    self.alert = Some(alert);
-                    if matches!(entry, Entry::Refused | Entry::Missed) {
-                        self.seen.failed.insert((at.round, at.step));
-                    }
-                    if stop == "afterSaving" {
-                        return self.sending.clear();
-                    }
-                }
-                Action::RemoveTimer(timer) => {
-                    self.timers.remove(&spot(timer));
-                }
-                // The model starts to send in a step of its own.
-                Action::Contact(_) => {}
-            }
-        }
-    }
-
-    fn receive(&mut self, stop: &str) {
-        self.handle(false, Event::Received { now_ms: 0 }, stop);
-        self.seen.accepted |= stop == "never";
-    }
-
-    /// The core must want exactly the message that the model starts to send.
-    fn start_sending(&mut self) {
+        self.pocket.stop.set(match stop {
+            "beforeSaving" => Some(Stop::Before),
+            "afterSaving" => Some(Stop::After),
+            _ => None,
+        });
         let plan = Plan {
             waits_ms: vec![1_000; 3],
             return_after_ms: None,
         };
-        let wanted = decide(&plan, self.alert, Event::Restarted).contact.expect("a message");
+        let crashed = now(handle(&self.pocket, Some(&plan), event)).is_err();
+        assert_eq!(
+            crashed,
+            stop != "never",
+            "the program stops exactly where the model does"
+        );
+        if crashed {
+            self.sending.clear();
+        }
+    }
+
+    fn receive(&mut self, stop: &str) {
+        self.handle(Event::Received { now_ms: 0 }, stop);
+        self.accepted |= stop == "never";
+    }
+
+    /// The core must want exactly the message that the model starts to send.
+    fn start_sending(&mut self) {
+        let (alert, plan) = self.pocket.saved.borrow().clone().expect("an alert");
+        let wanted = decide(&plan, Some(alert), Event::Restarted).contact.expect("a message");
         self.sending.insert((wanted.round, wanted.step));
     }
 
@@ -149,21 +141,31 @@ impl Host {
         } else {
             Answer::Acknowledge
         };
-        self.handle(
-            returns,
-            Event::Answered {
-                round,
-                answer,
-                now_ms: 0,
-            },
-            stop,
-        );
+        // The model chooses at the answer whether the alert comes back. Here the plan says so.
+        if let Some((_, plan)) = self.pocket.saved.borrow_mut().as_mut() {
+            plan.return_after_ms = returns.then_some(5_000);
+        }
+        let event = Event::Answered {
+            round,
+            answer,
+            now_ms: 0,
+        };
+        self.handle(event, stop);
+    }
+
+    fn failed(&self) -> BTreeSet<Spot> {
+        let history = self.pocket.history.borrow();
+        let failures = history
+            .iter()
+            .filter(|(entry, _)| matches!(entry, Entry::Refused | Entry::Missed));
+        failures.map(|(_, at)| (at.round, at.step)).collect()
     }
 }
 
 impl State<Host> for Model {
     fn from_driver(host: &Host) -> Result<Self> {
-        let status = match host.alert.map(|alert| alert.status) {
+        let alert = host.pocket.alert();
+        let status = match alert.map(|alert| alert.status) {
             None => "none",
             Some(Status::Open) => "open",
             Some(Status::Acknowledged) => "acknowledged",
@@ -173,14 +175,23 @@ impl State<Host> for Model {
         Ok(Self {
             alert: ModelAlert {
                 status: status.to_owned(),
-                round: host.alert.map_or(0, |alert| alert.place.round),
-                step: host.alert.map_or(0, |alert| alert.place.step),
-                sent: host.alert.is_some_and(|alert| alert.sent),
-                returns: host.alert.is_some_and(|alert| alert.returns),
+                round: alert.map_or(0, |alert| alert.place.round),
+                step: alert.map_or(0, |alert| alert.place.step),
+                sent: alert.is_some_and(|alert| alert.sent),
+                returns: alert.is_some_and(|alert| alert.returns),
             },
-            timers: host.timers.clone(),
+            timers: host
+                .pocket
+                .timers
+                .borrow()
+                .iter()
+                .map(|(_, timer)| spot(*timer))
+                .collect(),
             sending: host.sending.clone(),
-            seen: host.seen.clone(),
+            seen: Seen {
+                accepted: host.accepted,
+                failed: host.failed(),
+            },
         })
     }
 }
@@ -192,23 +203,23 @@ impl Driver for Host {
         self.covered.0.insert(taken.action_taken.clone());
         switch!(taken {
             init => {
-                (self.alert, self.seen) = (None, Seen::default());
-                self.timers.clear();
+                self.pocket = Pocket::default();
+                self.accepted = false;
                 self.sending.clear();
             },
             receive(stop: String) => self.receive(&stop),
             startSending => self.start_sending(),
             delivered(place: Spot) => {
                 self.sending.remove(&place);
-                self.handle(false, Event::Taken(self::place(place)), "never");
+                self.handle(Event::Taken(self::place(place)), "never");
             },
             refused(place: Spot, stop: String) => {
                 self.sending.remove(&place);
-                self.handle(false, Event::Refused { place: self::place(place), now_ms: 0 }, &stop);
+                self.handle(Event::Refused { place: self::place(place), now_ms: 0 }, &stop);
             },
             crash => self.sending.clear(),
             fire(place: Spot, stop: String) => {
-                self.handle(false, Event::Fired { timer: timer(place), now_ms: 0 }, &stop);
+                self.handle(Event::Fired { timer: timer(place), now_ms: 0 }, &stop);
             },
             answer(round: u64, status: String, returns: bool, stop: String) => {
                 self.answer(round, &status, returns, &stop);

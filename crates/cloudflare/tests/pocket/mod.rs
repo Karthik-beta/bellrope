@@ -1,0 +1,144 @@
+//! An in-memory [`Host`] for one alert, with a clock and a channel that the test controls.
+#![expect(
+    clippy::unused_async_trait_impl,
+    reason = "the trait is async, but memory never waits"
+)]
+#![allow(dead_code, reason = "each test file uses its own part")]
+
+use bellrope_cloudflare::pager::Host;
+use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+/// The program stopped here, as if the machine had failed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Crash;
+
+/// Where the program stops during the next save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Before,
+    After,
+}
+
+/// Everything that survives a crash, plus the clock and the channel.
+#[derive(Default)]
+pub struct Pocket {
+    pub now_ms: Cell<u64>,
+    pub saved: RefCell<Option<(Alert, Plan)>>,
+    pub timers: RefCell<Vec<(u64, Timer)>>,
+    pub history: RefCell<Vec<(Entry, Place)>>,
+    pub last_message_due: Cell<bool>,
+    /// When the program runs again by itself.
+    pub alarm_ms: Cell<Option<u64>>,
+    /// How many more changes succeed before the program crashes. `None` never crashes.
+    pub changes_left: Cell<Option<u32>>,
+    pub stop: Cell<Option<Stop>>,
+    /// The steps whose messages the channel refuses.
+    pub refuses: RefCell<BTreeSet<u32>>,
+    /// Every message that the channel was given.
+    pub messages: RefCell<Vec<Place>>,
+    pub last_messages: Cell<u32>,
+}
+
+impl Pocket {
+    fn change(&self) -> Result<(), Crash> {
+        match self.changes_left.get() {
+            Some(0) => Err(Crash),
+            left => {
+                self.changes_left.set(left.map(|left| left - 1));
+                Ok(())
+            }
+        }
+    }
+
+    pub fn alert(&self) -> Option<Alert> {
+        self.saved.borrow().as_ref().map(|(alert, _)| *alert)
+    }
+}
+
+impl Host for Pocket {
+    type Error = Crash;
+
+    fn now_ms(&self) -> u64 {
+        self.now_ms.get()
+    }
+
+    async fn load(&self) -> Result<Option<(Alert, Plan)>, Crash> {
+        Ok(self.saved.borrow().clone())
+    }
+
+    async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<(), Crash> {
+        self.change()?;
+        let stop = self.stop.take();
+        if stop == Some(Stop::Before) {
+            return Err(Crash);
+        }
+        *self.saved.borrow_mut() = Some((alert, plan.clone()));
+        self.history.borrow_mut().push((entry, at));
+        if alert.status == Status::Unanswered {
+            self.last_message_due.set(true);
+        }
+        if stop.is_some() {
+            Err(Crash)
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Crash> {
+        self.change()?;
+        let mut timers = self.timers.borrow_mut();
+        timers.retain(|(_, other)| *other != timer);
+        timers.push((due_ms, timer));
+        timers.sort_by_key(|(due_ms, _)| *due_ms);
+        Ok(())
+    }
+
+    async fn remove_timer(&self, timer: Timer) -> Result<(), Crash> {
+        self.change()?;
+        self.timers.borrow_mut().retain(|(_, other)| *other != timer);
+        Ok(())
+    }
+
+    async fn timers(&self) -> Result<Vec<(u64, Timer)>, Crash> {
+        Ok(self.timers.borrow().clone())
+    }
+
+    async fn wake_by(&self, at_ms: u64) -> Result<(), Crash> {
+        self.change()?;
+        let earliest = self.alarm_ms.get().map_or(at_ms, |alarm_ms| alarm_ms.min(at_ms));
+        self.alarm_ms.set(Some(earliest));
+        Ok(())
+    }
+
+    async fn contact(&self, place: Place) -> bool {
+        self.messages.borrow_mut().push(place);
+        !self.refuses.borrow().contains(&place.step)
+    }
+
+    async fn last_message_due(&self) -> Result<bool, Crash> {
+        Ok(self.last_message_due.get())
+    }
+
+    async fn send_last_message(&self) {
+        self.last_messages.set(self.last_messages.get() + 1);
+    }
+
+    async fn last_message_done(&self) -> Result<(), Crash> {
+        self.change()?;
+        self.last_message_due.set(false);
+        Ok(())
+    }
+}
+
+/// Runs a future that never waits, which is true of everything in memory.
+pub fn now<T>(future: impl Future<Output = T>) -> T {
+    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(value) => value,
+        Poll::Pending => unreachable!("the in-memory host never waits"),
+    }
+}
