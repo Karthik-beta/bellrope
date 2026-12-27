@@ -36,7 +36,7 @@ Ask one question, with options and your recommendation, only when the answer cha
 
 1. Write the test or the contract first, and see it fail.
 2. Make the smallest change that passes.
-3. Run `mise run check:fast`. It checks what you changed. For one tool, use `mise exec -- cargo test`, so that it finds the pinned versions.
+3. Run `mise run check:fast`. It checks what you changed. The heavy checks (mutants, gates, journey, model, coverage and the full proof) run only in CI, which picks them from the changed files. Repeat one here only to reproduce a CI failure. For one tool, use `mise exec -- cargo test`, so that it finds the pinned versions.
 4. Open a small pull request that links its issue and shows the change running. More than 400 changed lines need a reason. CI runs the full check, and only that result counts.
 5. If CI fails on a finished change, repair it once. If it fails again, stop and report.
 

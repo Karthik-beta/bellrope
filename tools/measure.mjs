@@ -94,7 +94,7 @@ export async function send({ script, alerts, gapMs, waitMs }, call, pause) {
   for (let index = 0; index < alerts; index += 1) {
     const key = `measure-${run}-${index}`;
     const state = await ask("POST", key, `Made-up alert ${index}, sent to measure the cost`);
-    const accepted = state?.status === "open" && state.round === 0;
+    const accepted = state?.status === "open";
     const expected = index % 2 === 0 ? "resolved" : "unanswered";
     if (expected === "resolved") await ask("POST", `${key}/resolve`);
     sent.alerts.push({ key, accepted, expected, ended: "", opened: 0 });

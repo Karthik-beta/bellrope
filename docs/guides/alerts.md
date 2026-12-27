@@ -42,7 +42,7 @@ curl --silent --show-error --fail \
 | `resolved` | The sender said that the problem is over |
 | `unanswered` | The plan ran out. Nobody answered, so find another way |
 
-`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (the channel took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `round` and `step` count from zero.
+`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (the channel took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again.
 
 ## Resolve
 

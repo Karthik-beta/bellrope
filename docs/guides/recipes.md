@@ -104,6 +104,20 @@ This is a check and not an approval. **Done when** no finding is left without an
 
 **Done when** each pull request passes on its own.
 
+## Merge stacked pull requests
+
+A stack is a pull request whose base is the branch of another one. The lower one is `fix/A`, and the upper one is `fix/B`.
+
+1. In the description of the upper one, name every protected path that the whole stack changes, also those that come from the lower one. After step 3 they count as its own changes, and the `honesty` check fails without them.
+2. The maintainer merges the lower one with a merge commit, and keeps its branch. GitHub closes the upper one if its base is deleted first.
+3. Retarget the upper one: `gh pr edit NUMBER --base main`. This alone starts no run of CI.
+4. Bring it up to date: `git fetch origin && git switch fix/B && git merge --signoff -m "chore: merge main" origin/main && git push`. This starts the run that counts, and stops an older one.
+5. Now delete `fix/A`, and repeat from step 2 with the next one.
+
+Push to one pull request of a stack at a time. A run on an upper one is out of date as soon as the lower one merges.
+
+**Done when** the last one is merged, and `passed` was green for each one after its step 4.
+
 ## Clean up each week
 
 1. Look for duplicate code, weak patterns, documents that are no longer true, and rules that never helped.

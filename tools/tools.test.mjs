@@ -5,40 +5,128 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
-import { CHECKS, groupsFor, tail } from "./check.mjs";
+import { CASES } from "../tests/gates/cases.mjs";
+import { CHECKS, checksFor, checksIn, groupsOf, tail } from "./check.mjs";
 import { problem } from "./commits.mjs";
 import { mismatches, pins } from "./doctor.mjs";
 import { brokenLinks, codeProblems, rewritten, wrongCommands } from "./documents.mjs";
 import { index, search } from "./find.mjs";
 import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
 import { finding } from "./finish.mjs";
+import { shares } from "./gates.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
-import { git, lines, read, root } from "./lib.mjs";
+import { git, lines, part, read, root } from "./lib.mjs";
 import { alertProblems, complete, estimate, readSettings, retryMs, send, tooMuch, usage, verdict } from "./measure.mjs";
-import { withoutProofs } from "./mutants.mjs";
+import { dealt, withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
 import { secretsIn } from "./secrets.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
+const ALWAYS = new Set(["rules", "commits", "self-tests", "spelling", "documents", "honesty", "secrets"]);
+/** @param {string[]} changed */
+const extra = (...changed) =>
+  checksFor(changed)
+    .map((check) => check.name)
+    .filter((name) => !ALWAYS.has(name));
+
 test("a change runs only the groups it can affect", () => {
-  assert.deepEqual(groupsFor(["docs/status.md"]), ["documents"]);
-  assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), [
-    "documents",
-    "lint",
-    "rust",
-    "supply",
-    "model",
-    "journey",
-    "mutants",
-    "gates",
-    "gates-slow",
-    "proof",
-  ]);
-  assert.ok(groupsFor([".claude/skills/navigation/.lsp.json"]).includes("journey"));
-  assert.equal(groupsFor(["tools/check.mjs"]).length, new Set(CHECKS.map((check) => check.group)).size);
+  assert.deepEqual(extra("README.md", "LICENSES/MIT.txt", "CITATION.cff", "REUSE.toml"), []);
+  assert.deepEqual(extra("docs/status.md", "PROOFS.md"), []);
+  assert.deepEqual(groupsOf(checksFor(["docs/status.md"])), ["documents"]);
+  assert.deepEqual(extra(".github/ISSUE_TEMPLATE/bug.md"), ["ci-security"]);
+  assert.deepEqual(extra("docs/guides/skeleton.md"), ["journey"]);
+  assert.ok(extra(".claude/skills/navigation/.lsp.json").includes("journey"));
+  assert.deepEqual(extra("rustfmt.toml"), ["format", "gates"]);
+  assert.deepEqual(extra("spec/alert.qnt"), ["unit", "model", "gates"]);
+  assert.deepEqual(extra("budgets.json"), ["coverage", "crate-policy", "fuzz-policy", "supply", "gates", "proof"]);
+  const adapter = extra("crates/cloudflare/src/journey.rs");
+  for (const name of ["lint", "unit", "wasm-lint", "journey", "mutants", "gates"])
+    assert.ok(adapter.includes(name), name);
+  for (const name of ["proof", "coverage", "model", "types"]) assert.ok(!adapter.includes(name), name);
+});
+
+test("the size of a change to the core doesn't matter, only that it is there", () => {
+  const core = extra("crates/core/src/lib.rs", "README.md");
+  for (const name of ["lint", "unit", "wasm", "coverage", "journey", "mutants", "gates", "proof"])
+    assert.ok(core.includes(name), name);
+});
+
+test("shared tooling, and a file that nobody listed, run everything", () => {
+  for (const file of [
+    "tools/check.mjs",
+    "mise.toml",
+    "mise.lock",
+    ".devcontainer/Dockerfile",
+    ".github/workflows/ci.yml",
+    ".gitattributes",
+    "new/thing.txt",
+    "thing.sh",
+  ])
+    assert.equal(checksFor(["README.md", file]).length, CHECKS.length, file);
+  for (const file of ["Cargo.lock", "Cargo.toml"])
+    for (const name of ["lint", "unit", "crate-policy", "journey", "mutants", "gates", "proof"])
+      assert.ok(extra(file).includes(name), `${file} ${name}`);
+  for (const name of ["packages", "unit", "supply", "model", "gates"])
+    assert.ok(extra("pnpm-lock.yaml").includes(name), name);
+});
+
+test("the jobs of CI run every check, and every part, exactly once", () => {
+  const jobs = groupsOf(CHECKS);
+  const runs = jobs.flatMap((job) =>
+    checksIn(job)
+      .filter((check) => job.startsWith(check.group))
+      .map((check) => check.run.join(" ")),
+  );
+  assert.equal(new Set(runs).size, runs.length);
+  for (const { run, parts = 1 } of CHECKS)
+    for (let at = 1; at <= parts; at += 1)
+      assert.ok(runs.includes([...run, ...(parts > 1 ? [`--part=${at}/${parts}`] : [])].join(" ")), run.join(" "));
+  assert.equal(
+    runs.length,
+    CHECKS.reduce((sum, { parts = 1 }) => sum + parts, 0),
+  );
+  for (const job of ["gates", "gates-0-of-3", "gates-4-of-3", "gates-1-of-2", "rust-1-of-1", "nothing", ""])
+    assert.deepEqual(checksIn(job), [], job);
+});
+
+test("a job leaves out only what the change can't affect", () => {
+  const names = checksIn("rust", checksFor(["spec/alert.qnt"])).map((check) => check.name);
+  assert.deepEqual(names, ["packages", "unit"]);
+});
+
+test("the parts of a slow check cover all of it once, and none is empty", () => {
+  const parts = CHECKS.find((check) => check.name === "gates")?.parts ?? 0;
+  const found = shares(CASES, parts);
+  assert.deepEqual(
+    found
+      .flat()
+      .map(({ rule }) => rule)
+      .toSorted(),
+    CASES.map(({ rule }) => rule).toSorted(),
+  );
+  assert.ok(found.length === parts && found.every((share) => share.length > 0));
+  for (let total = 0; total < 20; total += 1)
+    assert.equal(dealt(total, 1, 3) + dealt(total, 2, 3) + dealt(total, 3, 3), total);
+  assert.deepEqual(part(["--part=2/3"]), [2, 3]);
+  assert.deepEqual(part([]), [1, 1]);
+  for (const wrong of ["--part=0/3", "--part=4/3", "--part=", "--part=1", "--part"])
+    assert.throws(() => part([wrong]), wrong);
+});
+
+test("the required check needs every other job of CI, and no script sets the variable of the broken example", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const jobs = [...ci.slice(ci.indexOf("\njobs:")).matchAll(/^ {2}([\w-]+):$/gm)].map(([, name = ""]) => name);
+  const others = jobs.filter((name) => name !== "passed");
+  const passed = ci.slice(ci.indexOf("\n  passed:"));
+  assert.match(passed, /^ {4}if: always\(\)$/m);
+  assert.ok(passed.includes(`needs: [${others.join(", ")}]`));
+  assert.ok(passed.includes(`RESULTS: ${others.map((name) => `\${{ needs.${name}.result }}`).join(" ")}\n`));
+  assert.ok(passed.includes(`test "$RESULTS" = "${others.map(() => "success").join(" ")}"`));
+  const setters = lines(git("grep", "-l", "BELLROPE_MUTANTS")).filter((file) => !file.startsWith("docs/"));
+  assert.deepEqual(setters, ["tests/gates/cases.mjs", "tools/mutants.mjs", "tools/tools.test.mjs"]);
 });
 
 test("a failure stays within 40 lines", () => {
