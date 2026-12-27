@@ -4,6 +4,8 @@
 module engine {
   /// The last contact of the plan. Steps and repeats are counted together, so 2 stands for three contacts.
   const LAST: int
+  /// How many contacts the plan has before it repeats.
+  const PASS: int
   /// How often the same key can start over, and how many crashes are tried. Both only limit the search.
   const MAX_ROUND: int
   const MAX_CRASHES: int
@@ -21,6 +23,8 @@ module engine {
     step: int,
     // Whether the channel took the message of this step.
     sent: bool,
+    // Whether the channel refused it, and the step waits before the plan repeats.
+    refused: bool,
     // Whether an acknowledged alert comes back if nobody resolves it.
     returns: bool,
   }
@@ -31,6 +35,7 @@ module engine {
     delivered: Set[Place],
     failed: Set[Place],
     finished: Set[Place],
+    timedOut: Set[Place],
     startedLate: bool,
     crashes: int,
   }
@@ -48,11 +53,14 @@ module engine {
   pure def here(a: Alert): Place = (a.round, a.step)
 
   pure def opened(round: int): Alert =
-    { status: "open", round: round, step: 0, sent: false, returns: false }
+    { status: "open", round: round, step: 0, sent: false, refused: false, returns: false }
+
+  /// Whether the plan repeats or ends after this contact.
+  pure def endsPass(step: int): bool = step == LAST or (step + 1) % PASS == 0
 
   /// The alert after a step ran out of time or was refused.
   pure def advanced(a: Alert): Alert =
-    if (a.step == LAST) { ...a, status: "unanswered" } else { ...a, step: a.step + 1, sent: false }
+    if (a.step == LAST) { ...a, status: "unanswered" } else { ...a, step: a.step + 1, sent: false, refused: false }
 
   /// The timers that an alert needs.
   pure def needed(a: Alert): Set[Place] =
@@ -61,7 +69,7 @@ module engine {
     else Set()
 
   action init = all {
-    alert' = { status: "none", round: 0, step: 0, sent: false, returns: false },
+    alert' = { status: "none", round: 0, step: 0, sent: false, refused: false, returns: false },
     timers' = Set(),
     sending' = Set(),
     seen' = {
@@ -70,6 +78,7 @@ module engine {
       delivered: Set(),
       failed: Set(),
       finished: Set(),
+      timedOut: Set(),
       startedLate: false,
       crashes: 0,
     },
@@ -109,6 +118,7 @@ module engine {
   action startSending = all {
     alert.status == "open",
     not(alert.sent),
+    not(alert.refused),
     not(sending.contains(here(alert))),
     seen.starts.get(here(alert)) <= MAX_CRASHES,
     sending' = sending.union(Set(here(alert))),
@@ -132,19 +142,20 @@ module engine {
     timers' = timers,
   }
 
-  /// The channel refused a message. The next step starts at once.
+  /// The channel refused a message. The next step starts at once, but before the plan repeats or ends, this one
+  /// waits until its timer fires.
   action refused = {
     nondet place = sending.oneOf()
     nondet stop = STOPS.oneOf()
     val current = alert.status == "open" and place == here(alert)
-    val after =
-      if (current)
-        { ...seen, failed: seen.failed.union(Set(place)), finished: seen.finished.union(Set(place)) }
-      else seen
-    if (current) change(advanced(alert), Set(place), sending.exclude(Set(place)), after, stop)
+    val left = sending.exclude(Set(place))
+    val failed = { ...seen, failed: seen.failed.union(Set(place)) }
+    if (current and endsPass(alert.step)) change({ ...alert, refused: true }, Set(), left, failed, stop)
+    else if (current)
+      change(advanced(alert), Set(place), left, { ...failed, finished: seen.finished.union(Set(place)) }, stop)
     else all {
       stop == "never",
-      sending' = sending.exclude(Set(place)),
+      sending' = left,
       alert' = alert,
       timers' = timers,
       seen' = seen,
@@ -170,6 +181,7 @@ module engine {
       ...seen,
       failed: if (alert.sent) seen.failed else seen.failed.union(Set(place)),
       finished: seen.finished.union(Set(place)),
+      timedOut: seen.timedOut.union(Set(place)),
     }
     if (alert.status == "open" and place == here(alert)) change(advanced(alert), Set(place), sending, after, stop)
     else if (alert.status == "acknowledged" and alert.returns and place == (alert.round, BACK))
@@ -234,6 +246,10 @@ module engine {
   val noSilentMiss = seen.finished.forall(place => seen.delivered.contains(place) or seen.failed.contains(place))
   val sentIsTrue = (alert.status == "open" and alert.sent) implies seen.delivered.contains(here(alert))
 
+  /// ENG-6: refusals alone never use up the plan. Before it repeats or ends, a step ran out of time.
+  val waitsBeforeRepeating =
+    seen.finished.forall(place => endsPass(place._2) implies seen.timedOut.contains(place))
+
   /// ENG-5 and ENG-7: only a crash makes a second message for the same step.
   val repeatsNeedCrash = PLACES.forall(place => seen.starts.get(place) <= 1 + seen.crashes)
 
@@ -245,25 +261,26 @@ module engine {
     quietAfterAnswer,
     noSilentMiss,
     sentIsTrue,
+    waitsBeforeRepeating,
     repeatsNeedCrash,
   }
 }
 
 /// Small enough to visit every state.
 module small {
-  import engine(LAST = 1, MAX_ROUND = 1, MAX_CRASHES = 1).*
+  import engine(LAST = 1, PASS = 2, MAX_ROUND = 1, MAX_CRASHES = 1).*
 }
 
 /// Too large for that. It is checked with many random histories.
 module large {
-  import engine(LAST = 2, MAX_ROUND = 1, MAX_CRASHES = 2).*
+  import engine(LAST = 2, PASS = 2, MAX_ROUND = 1, MAX_CRASHES = 2).*
 }
 
 /// Without crashes, so each history has one outcome.
 module examples {
-  import engine(LAST = 1, MAX_ROUND = 1, MAX_CRASHES = 0).*
+  import engine(LAST = 1, PASS = 2, MAX_ROUND = 1, MAX_CRASHES = 0).*
 
-  /// Nobody answers: the first step runs out of time, and the second is refused.
+  /// Nobody answers: the first step runs out of time. The second is refused, and still waits.
   run unansweredTest = init
     .then(receive)
     .then(startSending)
@@ -271,5 +288,7 @@ module examples {
     .then(fire)
     .then(startSending)
     .then(refused)
+    .expect(safe and alert.status == "open" and timers == Set((0, 1)))
+    .then(fire)
     .expect(safe and alert.status == "unanswered" and timers == Set())
 }

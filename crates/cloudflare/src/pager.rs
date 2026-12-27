@@ -5,6 +5,11 @@
 
 use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, Timer};
 
+/// How long the last message is tried before it is given up.
+pub const LAST_MESSAGE_FOR_MS: u64 = 60 * 60_000;
+/// The time between two tries. Each one costs stored rows, so it isn't shorter.
+pub const LAST_MESSAGE_EVERY_MS: u64 = 5 * 60_000;
+
 /// Everything the engine needs from the outside, for one alert.
 ///
 /// Every change must be safely stored before its method returns.
@@ -18,7 +23,7 @@ pub trait Host {
     /// The saved alert, and the plan it started with.
     async fn load(&self) -> Result<Option<(Alert, Plan)>, Self::Error>;
     /// Saves the alert, its plan and a line of its history together, or none of them. When the alert
-    /// becomes unanswered, the same change notes that the last message is due (PLAN-5).
+    /// becomes unanswered, the same change notes that the last message is due, for [`LAST_MESSAGE_FOR_MS`] from now (PLAN-5).
     async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<(), Self::Error>;
     /// Adds a timer. The same timer set again moves.
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Self::Error>;
@@ -32,11 +37,11 @@ pub trait Host {
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
     /// Sends the message of a step, and says whether the channel took it.
     async fn contact(&self, place: Place) -> bool;
-    /// Whether the last message to everyone is still due.
-    async fn last_message_due(&self) -> Result<bool, Self::Error>;
-    /// Sends the last message to everyone. It is tried once, because nothing depends on it.
-    async fn send_last_message(&self);
-    /// Notes that the last message was sent.
+    /// Until when the last message to everyone is tried. `None` means that it isn't due.
+    async fn last_message_until(&self) -> Result<Option<u64>, Self::Error>;
+    /// Sends the last message to everyone, and says whether the channel took it.
+    async fn send_last_message(&self) -> bool;
+    /// Notes that the last message was sent or given up.
     async fn last_message_done(&self) -> Result<(), Self::Error>;
 }
 
@@ -51,6 +56,7 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
     let alert = saved.as_ref().map(|(alert, _)| *alert);
     let nobody = Plan {
         waits_ms: Vec::new(),
+        steps_per_pass: 0,
         return_after_ms: None,
     };
     let kept = saved.as_ref().map(|(_, plan)| plan);
@@ -98,9 +104,10 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         };
         handle(host, None, Event::Fired { timer, now_ms }).await?;
     }
-    if host.last_message_due().await? {
-        host.send_last_message().await;
-        host.last_message_done().await?;
+    if let Some(until_ms) = host.last_message_until().await? {
+        if host.send_last_message().await || host.now_ms() >= until_ms {
+            host.last_message_done().await?;
+        }
     }
     report(host).await
 }
@@ -113,10 +120,13 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 ///
 /// Returns the host's error. The list then still holds an earlier time, or the sender knows of the failure.
 pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
-    let next = if unsent(host).await?.is_some() || host.last_message_due().await? {
+    let next = if unsent(host).await?.is_some() {
         Some(host.now_ms())
     } else {
-        host.timers().await?.into_iter().map(|(due_ms, _)| due_ms).min()
+        let again = host.last_message_until().await?;
+        let again = again.map(|until_ms| until_ms.min(host.now_ms().saturating_add(LAST_MESSAGE_EVERY_MS)));
+        let timers = host.timers().await?.into_iter().map(|(due_ms, _)| due_ms);
+        timers.chain(again).min()
     };
     host.list_open(next).await?;
     Ok(next)
@@ -124,7 +134,7 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 
 /// Sends the message of the current step, if it is still to be sent.
 async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
-    // A refused message leads to the next step at once (ENG-6), so this can send more than one.
+    // A refused message leads to the next step at once, until the plan repeats (ENG-6). So this can send several.
     while let Some(place) = unsent(host).await? {
         let event = if host.contact(place).await {
             Event::Taken(place)

@@ -40,6 +40,7 @@ struct ModelAlert {
     round: u64,
     step: u32,
     sent: bool,
+    refused: bool,
     returns: bool,
 }
 
@@ -110,6 +111,7 @@ impl Host {
         });
         let plan = Plan {
             waits_ms: vec![1_000; 3],
+            steps_per_pass: 2,
             return_after_ms: None,
         };
         let crashed = now(handle(&self.pocket, Some(&plan), event)).is_err();
@@ -178,6 +180,7 @@ impl State<Host> for Model {
                 round: alert.map_or(0, |alert| alert.place.round),
                 step: alert.map_or(0, |alert| alert.place.step),
                 sent: alert.is_some_and(|alert| alert.sent),
+                refused: alert.is_some_and(|alert| alert.refused),
                 returns: alert.is_some_and(|alert| alert.returns),
             },
             timers: host

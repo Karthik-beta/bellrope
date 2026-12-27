@@ -15,7 +15,7 @@ What is proven about Bellrope, what is only tested, and what has to be trusted. 
 | PROOF-5 | The core can't overflow, panic or read outside a list | the whole core |
 | PROOF-6 | A saved alert is never lost, and nothing changes without being saved (ENG-1) | `keeps_promises` |
 | PROOF-7 | An open alert always gets the timer of its step, before it is saved. An old timer is removed only afterwards (ENG-2) | `needed`, `in_order` |
-| PROOF-8 | A step ends only when its own message is refused or its own time runs out, and the next one follows at once (ENG-3, ENG-6) | `decide` |
+| PROOF-8 | A step ends only when its own time runs out, or when its own message is refused and the plan doesn't repeat or end there. The next one follows at once (ENG-3, ENG-6) | `decide`, `after_refusal` |
 | PROOF-9 | Only an open alert contacts anyone, only for its own step, and never after an answer (ENG-4) | `contacts_rightly` |
 | PROOF-10 | A step whose message wasn't taken in time is saved as missed (ENG-5) | `fired` |
 | PROOF-11 | The key of an open alert changes nothing, and neither does a timer, message or button of an earlier step or round (ENG-7) | `decide` |
