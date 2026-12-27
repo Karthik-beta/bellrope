@@ -8,7 +8,7 @@ type State = { status: string; round: number; text: string };
 const [old, replacement, other, busy] = senders.map(({ secret }) => secret) as [string, string, string, string];
 const text = 'The made-up disk "D:\\" is full \u{1f514}\n';
 // Nothing takes the messages, and the plan is long enough to stay open.
-const vars = ["CHANNEL_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
+const vars = ["TELEGRAM_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
 
 const send = (method: string, path: string, secret: string, body: BodyInit | null = null): Promise<Response> =>
   fetch(`${address()}/pager/${path}`, {

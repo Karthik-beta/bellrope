@@ -149,6 +149,27 @@ fn a_run_that_sent_all_it_may_goes_on_in_the_next_one() {
 }
 
 #[test]
+fn an_answer_is_shown_in_the_earlier_messages_at_once_and_within_the_limit() {
+    for reply in [Answer::Acknowledge, Answer::Resolve] {
+        let host = Pocket::default();
+        receive(&host, &plan(&[1_000], None)).unwrap();
+        run(&host, 5);
+        host.unshown.set(100);
+        answer(&host, reply).unwrap();
+        assert_eq!(
+            (host.alarm_ms.get(), host.shown.get()),
+            (Some(5), 0),
+            "whoever answered doesn't wait"
+        );
+        let shown = [(); 4].map(|()| {
+            now(wake(&host)).unwrap();
+            host.shown.get()
+        });
+        assert_eq!(shown, [MOST_MESSAGES, 2 * MOST_MESSAGES, 100, 100]);
+    }
+}
+
+#[test]
 fn the_last_message_gets_a_run_of_its_own() {
     let host = Pocket::default();
     receive(&host, &plan(&[10], None)).unwrap();

@@ -5,21 +5,23 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": { "command": "node ../../tools/worker.mjs build" },
-  "secrets": { "required": ["ALERT_SECRET", "SENDERS"] },
-  "vars": { "PLAN": "", "CHANNEL_URL": "" },
+  "secrets": { "required": ["ALERT_SECRET", "SENDERS", "OWNER_SECRET", "TELEGRAM_TOKEN", "TELEGRAM_SECRET"] },
+  "vars": { "PLAN": "", "TELEGRAM_URL": "https://api.telegram.org" },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "ALERTS", "class_name": "Alerts" },
       { "name": "PAGER", "class_name": "Pager" },
       { "name": "OPEN_ALERTS", "class_name": "OpenAlerts" },
-      { "name": "SENDER_COUNTS", "class_name": "SenderCount" }
+      { "name": "SENDER_COUNTS", "class_name": "SenderCount" },
+      { "name": "PEOPLE", "class_name": "People" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Alerts"] },
     { "tag": "v2", "new_sqlite_classes": ["Pager", "OpenAlerts"] },
-    { "tag": "v3", "new_sqlite_classes": ["SenderCount"] }
+    { "tag": "v3", "new_sqlite_classes": ["SenderCount"] },
+    { "tag": "v4", "new_sqlite_classes": ["People"] }
   ],
   "observability": { "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } }
 }

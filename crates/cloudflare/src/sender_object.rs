@@ -1,14 +1,13 @@
 //! What a sender's request goes through before it reaches its alert, and the count of each sender's alerts.
 
-use crate::engine_object::{number, post, route, to_store};
+use crate::engine_object::{number, post, post_text, route, to_store};
 use crate::senders::{find_sender, read_senders, read_text, Allowance, TEXT_BYTES};
 use worker::js_sys::{Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::web_sys::ReadableStreamDefaultReader;
 use worker::{
-    console_log, durable_object, wasm_bindgen, Date, DurableObject, Env, Method, Request, RequestInit, Response,
-    Result, State,
+    console_log, durable_object, wasm_bindgen, Date, DurableObject, Env, Method, Request, Response, Result, State,
 };
 
 /// Answers a request to `/pager/`.
@@ -49,10 +48,7 @@ pub async fn receive(request: Request, env: &Env) -> Result<Response> {
     if counted.status_code() != 200 {
         return Ok(counted);
     }
-    let mut init = RequestInit::new();
-    init.with_method(Method::Post).with_body(Some(text.into()));
-    let request = Request::new_with_init(&format!("https://object{path}"), &init)?;
-    alert.fetch_with_request(request).await
+    post_text(&alert, &path, &text).await
 }
 
 /// The body, or as much of it as shows that it is too long.

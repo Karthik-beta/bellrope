@@ -166,6 +166,18 @@ pub fn read_timer_key(key: &str) -> Option<Timer> {
     }
 }
 
+/// What the storage keys of all messages of one round start with.
+#[must_use]
+pub fn message_prefix(round: u64) -> String {
+    format!("message:{round:020}:")
+}
+
+/// The storage key of a message that was sent. Fixed-width numbers, so that storage order is the order of the steps.
+#[must_use]
+pub fn message_key(Place { round, step }: Place) -> String {
+    format!("{}{step:010}", message_prefix(round))
+}
+
 fn place(round: u64, step: u64) -> Option<Place> {
     let step = u32::try_from(step).ok()?;
     Some(Place { round, step })

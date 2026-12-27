@@ -8,7 +8,11 @@ use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, St
 /// How long the last message is tried before it is given up.
 pub const LAST_MESSAGE_FOR_MS: u64 = 60 * 60_000;
 /// The time between two tries. Each one costs stored rows, so it isn't shorter.
-pub const LAST_MESSAGE_EVERY_MS: u64 = 5 * 60_000;
+pub const LAST_MESSAGE_EVERY_MS: u64 = if cfg!(feature = "test-faults") {
+    2_000
+} else {
+    5 * 60_000
+};
 /// How long an alert is kept after it ended (KEEP-4).
 pub const KEEP_MS: u64 = 30 * 24 * 60 * 60_000;
 /// How long to wait before a run that failed is repeated.
@@ -45,6 +49,9 @@ pub trait Host {
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
     /// Sends the message of a step, and says whether the channel took it.
     async fn contact(&self, place: Place) -> bool;
+    /// Changes earlier messages to show who answered, `most` of them in one call (TEL-5). Returns how many it tried.
+    /// It never fails, because the answer is saved already and nothing may depend on this.
+    async fn show_answer(&self, most: u32) -> u32;
     /// Until when the last message to everyone is tried. `None` means that it isn't due.
     async fn last_message_until(&self) -> Result<Option<u64>, Self::Error>;
     /// Sends the last message to everyone who hasn't taken it yet, at most [`MOST_MESSAGES`] people. Says whether
@@ -95,7 +102,13 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
                 host.wake_by(wake_ms).await?;
                 host.set_timer(timer, due_ms).await?;
             }
-            Action::Save { alert, entry, at } => host.save(alert, plan, entry, at).await?,
+            Action::Save { alert, entry, at } => {
+                if matches!(entry, Entry::Acknowledged | Entry::Resolved) {
+                    // The earlier messages are changed by the next wake, so that whoever answered doesn't wait for it.
+                    host.wake_by(host.now_ms()).await?;
+                }
+                host.save(alert, plan, entry, at).await?;
+            }
             Action::RemoveTimer(timer) => host.remove_timer(timer).await?,
             // Asked for by the timer above, and sent by `wake`.
             Action::Contact(_) => {}
@@ -139,6 +152,9 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
             break;
         };
         handle(host, None, Event::Fired { timer, now_ms }).await?;
+    }
+    if left > 0 {
+        left = left.saturating_sub(host.show_answer(left).await);
     }
     let mut again = left == 0;
     if let Some(until_ms) = host.last_message_until().await? {

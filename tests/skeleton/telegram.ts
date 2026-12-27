@@ -24,6 +24,8 @@ function wrong({ text, reply_markup }: Call): string | undefined {
   return sizes.some((size) => size < 1 || size > 64) ? "BUTTON_DATA_INVALID" : undefined;
 }
 
+export type PretendTelegram = Awaited<ReturnType<typeof pretendTelegram>>;
+
 /** Starts it with a made-up token. The Bot API is then at `${url}/bot${token}/METHOD`. */
 export async function pretendTelegram(token: string) {
   const messages: Message[] = [];

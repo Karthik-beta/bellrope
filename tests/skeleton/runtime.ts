@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { folder, wrangler } from "../../tools/worker.mjs";
+import type { PretendTelegram } from "./telegram.ts";
 
 export const secret = randomBytes(24).toString("hex");
 /** Every sender's name and secret, as one text for the Worker. The first name has two secrets. */
@@ -14,6 +15,10 @@ export const senders = ["steady", "steady", ...Array.from({ length: 20 }, (_, at
   name,
   secret: randomBytes(24).toString("hex"),
 }));
+/** The secret of whoever may connect people. */
+export const owner = randomBytes(24).toString("hex");
+/** What the Worker and the pretend Telegram agreed on. */
+export const bot = { token: `1:${randomBytes(24).toString("hex")}`, secret: randomBytes(24).toString("hex") };
 const store = mkdtempSync(join(tmpdir(), "bellrope-"));
 let log = "";
 let url = "";
@@ -41,7 +46,10 @@ export async function start(vars: string[] = [], known = list()): Promise<void> 
   const port = await freePort();
   url = `http://127.0.0.1:${port}`;
   const secrets = join(store, "secrets.env");
-  writeFileSync(secrets, `ALERT_SECRET=${secret}\nSENDERS="${known}"\n`);
+  writeFileSync(
+    secrets,
+    `ALERT_SECRET=${secret}\nSENDERS="${known}"\nOWNER_SECRET=${owner}\nTELEGRAM_TOKEN=${bot.token}\nTELEGRAM_SECRET=${bot.secret}\n`,
+  );
   const args = [
     "dev",
     "--ip",
@@ -74,6 +82,29 @@ export async function start(vars: string[] = [], known = list()): Promise<void> 
     }
   }
   throw new Error(`The local runtime did not start:\n${log.slice(-3000)}`);
+}
+
+/** Tells the pretend Telegram where to send what people do. Needed after each start, because the address changes. */
+export async function hook(telegram: PretendTelegram): Promise<void> {
+  const body = JSON.stringify({ url: `${url}/telegram`, secret_token: bot.secret });
+  const reply = await fetch(`${telegram.url}/bot${bot.token}/setWebhook`, { method: "POST", body });
+  if (!reply.ok) throw new Error("the pretend Telegram refused the webhook");
+}
+
+/** Asks for a code for one person. Returns the status, and the code or the reason. */
+export async function invite(name: string, given = owner): Promise<[number, string]> {
+  const headers = { authorization: `Bearer ${given}` };
+  const reply = await fetch(`${url}/invite`, { method: "POST", headers, body: name });
+  return [reply.status, await reply.text()];
+}
+
+/** Connects a person with a new code, and returns the code. */
+export async function connect(telegram: PretendTelegram, name: string, chat: number): Promise<string> {
+  const [, code] = await invite(name);
+  const before = telegram.messages.length;
+  await telegram.write(chat, `/start ${code}`);
+  if (telegram.messages.length === before) throw new Error(`${name} got no test message`);
+  return code;
 }
 
 /** Stops the runtime at once, without letting it finish anything. */
