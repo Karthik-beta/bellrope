@@ -75,4 +75,4 @@ Checked on 27 December 2026. [The requirements](../first-version.md) say what ea
 | A secret for each sender (SEND-4) | Every sender uses the same one |
 | A limit for each sender (SEND-6) | There is none. Later, a request above it gets 429, and the header `Retry-After` says how many seconds to wait |
 | Messages to people (TEL-1) | Nobody is contacted. Without a channel, every attempt is saved as `refused` |
-| A plan with names (PLAN-1) | Every alert uses the same waits, from `PLAN_WAITS_MS` in [the Worker's settings](../../crates/cloudflare/wrangler.json) |
+| People's names from the plan (PLAN-1) | Every alert uses the same plan, and nobody's name is used |
