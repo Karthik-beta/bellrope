@@ -1,6 +1,6 @@
 # Working on Bellrope
 
-Bellrope will be an open-source on-call pager. Phase 0, the workshop, is closed. The next phase is being specified, and the only behaviour is still one throwaway fake alert. Don't write pager code before its specification is approved.
+Bellrope will be an open-source on-call pager. Phase 0, the workshop, is closed. Phase 1 builds the first version, in the order of [its plan](docs/prd.md#phase-1-plan). Build only what [engine.md](docs/engine.md) and [first-version.md](docs/first-version.md) say.
 
 ## Find your way
 
