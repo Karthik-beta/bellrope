@@ -11,3 +11,4 @@ Notable changes to Bellrope. Nothing has been released yet.
 - A broken example for every check.
 - Guides, decision records, a threat model and a list of failures.
 - Checks for licences, vulnerabilities, secrets, coverage and sign-offs.
+- A design system: the palette, design tokens and rules for later phases.
