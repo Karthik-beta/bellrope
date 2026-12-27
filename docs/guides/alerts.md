@@ -1,19 +1,21 @@
 # Send an alert
 
-One request starts an alert. Bellrope saves it, then goes through its plan step by step until someone answers or the plan runs out. **Today it contacts nobody:** Telegram isn't built, so send only made-up alerts.
+One request starts an alert. Bellrope saves it, then goes through its plan step by step until someone answers or the plan runs out. It contacts people through Telegram. No real message was sent yet, so don't rely on it for real problems.
 
 You need two values, given as environment variables:
 
 - `ALERT_URL`: where Bellrope runs, such as `http://127.0.0.1:8787`
-- `ALERT_SECRET`: the secret that every request must carry
+- `SENDER_SECRET`: your sender's own secret, which every request must carry
 
 ## Send
 
-Choose a key of 1 to 64 letters, digits or hyphens that names the problem. While the alert is open, sending the same key again returns that alert and starts nothing new. After it ended in any way, the same key starts a new round.
+Choose a key of 1 to 64 letters, digits or hyphens that names the problem. The text is required, and has at most 3,000 characters. It goes to the people in [the plan](plan.md), so leave out passwords and tokens.
+
+While the alert is open, sending the same key again returns that alert and starts nothing new. After it ended in any way, the same key starts a new round.
 
 ```sh
 curl --silent --show-error --fail --request POST \
-  --header "Authorization: Bearer $ALERT_SECRET" \
+  --header "Authorization: Bearer $SENDER_SECRET" \
   --header "Content-Type: text/plain" \
   --data "The database on the test server doesn't answer" \
   "$ALERT_URL/pager/database-down"
@@ -22,7 +24,7 @@ curl --silent --show-error --fail --request POST \
 An answer like this one means **accepted**. The alert was saved, and its timer set, before the answer was sent:
 
 ```json
-{ "status": "open", "round": 0, "step": 0, "history": [{ "at_ms": 1798370000000, "what": "opened", "round": 0, "step": 0 }] }
+{ "status": "open", "round": 1798370000000, "step": 0, "history": [{ "at_ms": 1798370000000, "what": "opened", "round": 1798370000000, "step": 0 }] }
 ```
 
 Any other answer, or none, means that you can't rely on it. Send the same key again. That is safe, because an open alert is never started twice.
@@ -31,18 +33,18 @@ Any other answer, or none, means that you can't rely on it. Send the same key ag
 
 ```sh
 curl --silent --show-error --fail \
-  --header "Authorization: Bearer $ALERT_SECRET" \
+  --header "Authorization: Bearer $SENDER_SECRET" \
   "$ALERT_URL/pager/database-down"
 ```
 
 | `status` | Meaning |
 | --- | --- |
 | `open` | The plan is still running |
-| `acknowledged` | A person answered. This needs Telegram, so it can't happen yet |
-| `resolved` | The sender said that the problem is over |
-| `unanswered` | The plan ran out. Nobody answered, so find another way |
+| `acknowledged` | A person answered, and nobody else is contacted. If the plan says so, the alert comes back later |
+| `resolved` | The sender or a person said that the problem is over |
+| `unanswered` | The plan ran out. Everyone in it gets one last message, so find another way |
 
-`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (the channel took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again.
+`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (Telegram took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again. An alert is deleted 30 days after it ended.
 
 ## Resolve
 
@@ -50,7 +52,7 @@ Do this as soon as the problem is over, so that nobody else is contacted. A mess
 
 ```sh
 curl --silent --show-error --fail --request POST \
-  --header "Authorization: Bearer $ALERT_SECRET" \
+  --header "Authorization: Bearer $SENDER_SECRET" \
   "$ALERT_URL/pager/database-down/resolve"
 ```
 
@@ -60,19 +62,10 @@ The answer has `"status":"resolved"`. An alert that already ended as `unanswered
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
+| 400 | The key has other characters, or the text is missing | Correct it. Nothing was saved |
 | 401 | The secret is missing or wrong | Correct it. Nothing was saved |
-| 404 | There is no alert with this key, the key has other characters, or the address is wrong | Correct the key or the address |
+| 404 | There is no alert with this key, or the address is wrong | Correct the key or the address |
 | 405 | The address doesn't take this kind of request | Use the commands above |
+| 413 | The text is too long | Shorten it. Nothing was saved |
+| 429 | You started too many alerts: 25 at once, then one every 144 seconds | Wait as many seconds as the header `Retry-After` says, then send it again |
 | 500 | The alert can't be read or saved | It wasn't accepted. Send it again, and find another way if that fails too |
-
-## What isn't built yet
-
-Checked on 27 December 2026. [The requirements](../first-version.md) say what each part will do.
-
-| Missing | What happens today |
-| --- | --- |
-| The alert's text (SEND-1, SEND-5) | It is ignored. It isn't saved, and one that is missing or too long isn't refused |
-| A secret for each sender (SEND-4) | Every sender uses the same one |
-| A limit for each sender (SEND-6) | There is none. Later, a request above it gets 429, and the header `Retry-After` says how many seconds to wait |
-| Messages to people (TEL-1) | Nobody is contacted. Without a channel, every attempt is saved as `refused` |
-| People's names from the plan (PLAN-1) | Every alert uses the same plan, and nobody's name is used |
