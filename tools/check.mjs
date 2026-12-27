@@ -46,7 +46,7 @@ export const CHECKS = [
   {
     name: "self-tests",
     group: "lint",
-    files: /^(tools|\.github)\//,
+    files: /^(tools|\.github|docs)\/|^PROOFS\.md$/,
     run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"],
     fix: "Correct the script, not its test",
   },

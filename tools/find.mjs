@@ -73,11 +73,13 @@ const words = (text) =>
 
 /**
  * The best matches for a vague request. Rare words count for more, and long texts for less.
+ * Review findings (F-1) are left out: they repeat the words of the rules they are about.
  * @param {string} request
  * @param {Entry[]} all
  */
 export function search(request, all) {
-  const documents = all.map((entry) => ({ entry, words: new Set(words(`${entry.code} ${entry.text}`)) }));
+  const rules = all.filter(({ code }) => !code.startsWith("F-"));
+  const documents = rules.map((entry) => ({ entry, words: new Set(words(`${entry.code} ${entry.text}`)) }));
   const wanted = [...new Set(words(request.toLowerCase().replace(/[a-z]+/g, (word) => SAME.get(word) ?? word)))];
   /** @param {string} word */
   const weight = (word) =>
