@@ -88,3 +88,7 @@ run = "node tools/worker.mjs rollback"
 [tasks.destroy]
 description = "Remove the skeleton and its storage from Cloudflare"
 run = "node tools/worker.mjs destroy"
+
+[tasks.measure]
+description = "Send made-up alerts to the deployed test Worker, and compare their cost with the free plan: mise run measure -- FILE"
+run = "node tools/measure.mjs"

@@ -17,6 +17,18 @@ import { shares } from "./gates.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { git, lines, part, read, root } from "./lib.mjs";
+import {
+  alertProblems,
+  complete,
+  earlier,
+  estimate,
+  readSettings,
+  retryMs,
+  send,
+  tooMuch,
+  usage,
+  verdict,
+} from "./measure.mjs";
 import { dealt, withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
@@ -529,4 +541,176 @@ test("a protected change that is already committed is noticed at the end, once",
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
+});
+
+/** A made-up engine. It refuses its second request, and every alert runs out unless it is resolved. */
+function madeUpEngine() {
+  /** @type {Map<string, string>} */
+  const alerts = new Map();
+  /** @type {string[]} */
+  const calls = [];
+  return {
+    calls,
+    /** @type {Parameters<typeof send>[1]} */
+    call: async (method, path, text) => {
+      calls.push(`${method} ${path.replace(/^measure-\w+-/, "")}`);
+      if (calls.length === 2) return { status: 429, retryAfter: "7" };
+      const [key = "", wish] = path.split("/");
+      if (method === "POST") assert.equal(Boolean(text), !wish, "only a new alert has a text");
+      if (method === "POST") alerts.set(key, wish ? "resolved" : "open");
+      else if (alerts.get(key) === "open") alerts.set(key, "unanswered");
+      const status = alerts.get(key) ?? "";
+      return { status: 200, retryAfter: null, state: { status, round: 0, history: [{ what: "opened" }] } };
+    },
+  };
+}
+
+const OPTIONS = { script: "a", alerts: 4, gapMs: 10, waitMs: 5000 };
+/** Cloudflare's answer for a run of four alerts, in its own units. */
+const ACCOUNT = {
+  worker: [
+    {
+      avg: { sampleInterval: 1 },
+      max: { cpuTime: 12_000 },
+      quantiles: { cpuTimeP50: 900, cpuTimeP99: 8300 },
+      sum: { requests: 40, errors: 0 },
+    },
+  ],
+  objects: [
+    { dimensions: { namespaceId: "pager" }, sum: { requests: 30, errors: 0 } },
+    { dimensions: { namespaceId: "list" }, sum: { requests: 10, errors: 0 } },
+  ],
+  storage: [
+    { dimensions: { namespaceId: "pager" }, sum: { cpuTime: 60_000, rowsRead: 90, rowsWritten: 100 } },
+    { dimensions: { namespaceId: "list" }, sum: { cpuTime: 20_000, rowsRead: 10, rowsWritten: 20 } },
+    { dimensions: { namespaceId: "another Worker" }, sum: { cpuTime: 1, rowsRead: 7, rowsWritten: 7 } },
+  ],
+};
+
+test("a measurement reads every alert once, and waits as long as a refusal asks", async () => {
+  const { call, calls } = madeUpEngine();
+  /** @type {number[]} */
+  const pauses = [];
+  const sent = await send(OPTIONS, call, async (ms) => pauses.push(ms));
+  assert.deepEqual(calls, [
+    "POST 0",
+    "POST 0/resolve",
+    "POST 0/resolve",
+    "POST 1",
+    "POST 2",
+    "POST 2/resolve",
+    "POST 3",
+    "GET 0",
+    "GET 1",
+    "GET 2",
+    "GET 3",
+  ]);
+  assert.equal(pauses.filter((ms) => ms === 10).length, calls.length, "every request waits for its turn");
+  assert.deepEqual(
+    pauses.filter((ms) => ms !== 10),
+    [7000, 5000],
+  );
+  assert.deepEqual([sent.requests, sent.refused, sent.failed], [11, 1, 0]);
+  assert.deepEqual(alertProblems(sent.alerts), []);
+});
+
+test("a measurement stops when requests keep failing, or when the wait is too long", async () => {
+  let calls = 0;
+  const broken = send(
+    OPTIONS,
+    async () => ({ status: (calls += 1) && 401, retryAfter: null }),
+    async () => {},
+  );
+  await assert.rejects(broken, /five requests in a row failed, the last with status 401/);
+  assert.equal(calls, 5);
+  const full = send(
+    OPTIONS,
+    async () => ({ status: 429, retryAfter: "3600" }),
+    async () => {},
+  );
+  await assert.rejects(full, /more than 15 minutes/);
+});
+
+test("a refusal can say when to try again in seconds or as a date", () => {
+  const now = Date.parse("2026-12-27T10:00:00Z");
+  assert.equal(retryMs("30", now), 30_000);
+  assert.equal(retryMs("Sun, 27 Dec 2026 10:02:00 GMT", now), 120_000);
+  assert.deepEqual([retryMs(null, now), retryMs("soon", now)], [60_000, 60_000]);
+  assert.equal(retryMs("0", now), 1000);
+});
+
+test("an alert that was lost, doubled or ended wrongly is a problem", () => {
+  const alert = { key: "a", accepted: true, expected: "resolved", ended: "resolved", opened: 1 };
+  assert.deepEqual(alertProblems([alert]), []);
+  assert.deepEqual(
+    alertProblems([
+      { ...alert, accepted: false },
+      { ...alert, opened: 2 },
+      { ...alert, ended: "open" },
+    ]),
+    ["a wasn't accepted", "a was opened 2 times", "a is open, and should be resolved"],
+  );
+});
+
+test("a measurement that would use too much of the free plan isn't sent", () => {
+  assert.deepEqual(estimate(1000, 3), {
+    "requests to the Worker": 2500,
+    "requests to objects": 22_000,
+    "stored rows written": 44_000,
+  });
+  assert.deepEqual(tooMuch(estimate(1000, 3), 0.5), []);
+  assert.deepEqual(tooMuch(estimate(1000, 3), 0.4), [
+    "44000 stored rows written is more than 40% of the free plan's 100000 a day",
+  ]);
+});
+
+test("the cost comes from the Worker's own numbers, and is compared with the limit", async () => {
+  const sent = await send(OPTIONS, madeUpEngine().call, async () => {});
+  const use = usage(ACCOUNT);
+  const good = verdict(sent, use);
+  assert.deepEqual(good.problems, []);
+  assert.match(good.facts.join("\n"), /0\.9 ms at the 50th percentile, 8\.3 ms at the 99th, 12 ms at most/);
+  assert.match(good.facts.join("\n"), /2\.00 ms on average for 40 requests/);
+  assert.match(good.facts.join("\n"), /30\.0 written, 25\.0 read\. That allows 3333 such alerts a day/);
+  assert.match(verdict(sent, { ...use, p99Ms: 10 }).problems.join(), /don't stay under 10 ms/);
+  assert.match(verdict(sent, { ...use, objectErrors: 2 }).problems.join(), /counted 2 errors/);
+});
+
+test("numbers that haven't arrived yet are never a success", async () => {
+  const sent = await send(OPTIONS, madeUpEngine().call, async () => {});
+  const nothing = usage({ worker: [], objects: [], storage: [] });
+  assert.match(verdict(sent, nothing).problems.join(), /hasn't counted everything/);
+  assert.equal(complete(sent, { ...usage(ACCOUNT), requests: 10 }), false);
+  assert.equal(complete(sent, { ...usage(ACCOUNT), requests: 10, sampled: true }), true);
+  assert.equal(complete(sent, { ...usage(ACCOUNT), rowsWritten: 0 }), false);
+});
+
+test("only a missing file starts a new measurement, never a damaged one", () => {
+  const folder = mkdtempSync(join(tmpdir(), "bellrope-measure-"));
+  try {
+    const file = join(folder, "sent.json");
+    assert.equal(earlier(file), undefined);
+    writeFileSync(file, '{"script":"a"}');
+    assert.equal(earlier(file)?.script, "a");
+    writeFileSync(file, '{"script"');
+    assert.throws(() => earlier(file), SyntaxError);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a wrong setting is named, and its value is never repeated", () => {
+  const good = {
+    ALERT_URL: "https://pager.example.workers.dev",
+    ALERT_SECRET: "made-up",
+    CLOUDFLARE_API_TOKEN: "made-up",
+    CLOUDFLARE_ACCOUNT_ID: "made-up",
+  };
+  assert.equal(readSettings(good).script, "pager");
+  assert.equal(readSettings({ ALERT_URL: good.ALERT_URL }, JSON.stringify(good)).secret, "made-up");
+  assert.throws(() => readSettings({ ...good, ALERT_URL: "http://pager.example.invalid" }), /must start with https/);
+  assert.throws(() => readSettings({ ...good, ALERT_SECRET: "hidden\nvalue" }), {
+    message: "ALERT_SECRET is missing or unusable",
+  });
+  assert.throws(() => readSettings({}, "hidden"), { message: "The secrets file isn't JSON" });
 });
