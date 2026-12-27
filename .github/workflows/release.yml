@@ -22,7 +22,7 @@ jobs:
       - name: Build the files
         run: |
           docker build --tag bellrope-dev --file .devcontainer/Dockerfile .
-          docker run --rm -v "$PWD:/workspace" bellrope-dev sh -c "pnpm install --frozen-lockfile && node tools/release.mjs"
+          docker run --rm -v "$PWD:/workspace" bellrope-dev mise exec -- sh -c "pnpm install --frozen-lockfile && node tools/release.mjs"
           sudo chown -R "$USER" target
       - name: Write the bill of materials
         env:

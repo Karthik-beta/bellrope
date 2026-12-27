@@ -79,6 +79,14 @@ export const CASES = [
     expect: /BSD-3-Clause/,
   },
   {
+    rule: "CI-5 banned licence in the fuzzing targets",
+    check: "fuzz-policy",
+    file: "deny.toml",
+    find: 'allow = ["NCSA"]',
+    put: "allow = []",
+    expect: /NCSA/,
+  },
+  {
     rule: "CI-5 vulnerable package",
     check: "supply",
     file: "pnpm-lock.yaml",
