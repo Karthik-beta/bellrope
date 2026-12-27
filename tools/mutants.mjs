@@ -13,6 +13,7 @@ export const withoutProofs = (text) =>
   text
     .replace(/^verus! \{$/m, "")
     .replace(/^\} \/\/ verus!$/m, "")
+    .replace(/^(?:\/\/\/.*\n)*pub open spec fn [\s\S]*?^\}\n/gm, "")
     .replace(/^ {4}(requires|ensures)\n[\s\S]*?(?=^\{$)/gm, "")
     .replace(/-> \(\w+: (.+?)\)(?=\n)/g, "-> $1")
     .replace("use vstd::prelude::*;\n", "");

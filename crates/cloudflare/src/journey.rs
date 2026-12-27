@@ -1,6 +1,6 @@
 //! The steps that turn events into decisions, and decisions into effects.
 
-use bellrope_core::{decide, Action, Alert, Entry, Event};
+use bellrope_core::{decide, Action, Alert, Entry, Event, TIMER_MS};
 
 /// Most timers handled in one run. The rest are handled in the next run, which starts at once.
 pub const BATCH: usize = 50;
@@ -36,6 +36,8 @@ pub trait Host {
     async fn timers(&self, limit: usize) -> Result<Vec<Due>, Self::Error>;
     /// Writes a log entry.
     fn record(&self, id: &str, entry: Entry, alert: Option<Alert>);
+    /// Writes that an alert's timer failed, and will be tried again.
+    fn failed(&self, id: &str, error: &Self::Error);
 }
 
 /// Handles one event for one alert, and returns the alert's new state.
@@ -60,16 +62,23 @@ pub async fn handle<H: Host>(host: &H, id: &str, event: Event) -> Result<Option<
 
 /// Handles every timer that is due, and returns when the next one fires.
 ///
+/// An alert that fails is tried again later, so it never holds up the others.
+///
 /// # Errors
 ///
-/// Returns the host's error. Timers that were not handled stay, so the run can be repeated.
+/// Returns the host's error if not even that can be stored. Every timer stays, so the run can be repeated.
 pub async fn fire_timers<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     let now_ms = host.now_ms();
     for due in host.timers(BATCH).await? {
         if due.due_ms > now_ms {
             break;
         }
-        handle(host, &due.id, Event::TimerFired).await?;
+        if let Err(error) = handle(host, &due.id, Event::TimerFired).await {
+            host.failed(&due.id, &error);
+            let due_ms = now_ms.saturating_add(TIMER_MS);
+            let id = due.id.clone();
+            host.add_timer(&Due { due_ms, id }).await?;
+        }
         // The timer goes last: a crash before this repeats it, and a repeat is harmless.
         host.remove_timer(&due).await?;
     }
