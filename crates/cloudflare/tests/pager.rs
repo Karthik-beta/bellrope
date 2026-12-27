@@ -183,3 +183,17 @@ fn a_crash_while_answering_keeps_the_alert_until_the_answer_is_repeated() {
         }
     }
 }
+
+#[test]
+fn a_timer_left_behind_by_an_alert_that_was_never_saved_goes_away() {
+    for changes in 0..3 {
+        let host = Pocket::default();
+        host.changes_left.set(Some(changes));
+        assert_eq!(receive(&host, &plan(&[10], None)), Err(Crash));
+        host.changes_left.set(None);
+        run(&host, 1_000);
+        assert_eq!((status(&host), steps(&host)), (None, vec![]));
+        assert_eq!(*host.timers.borrow(), []);
+        assert_eq!(host.alarm_ms.get(), None);
+    }
+}

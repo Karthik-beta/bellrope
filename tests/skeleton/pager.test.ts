@@ -1,0 +1,108 @@
+// The engine from end to end, in Cloudflare's own runtime on this machine, with a pretend channel.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { address, clean, kill, output, secret, start } from "./runtime.ts";
+
+type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
+type Message = { alert: string; round?: number; step?: number; unanswered?: boolean };
+
+const messages: Message[] = [];
+const channel = createServer((request, response) => {
+  let body = "";
+  request.on("data", (part: Buffer) => (body += part.toString()));
+  request.on("end", () => {
+    const message = JSON.parse(body) as Message;
+    messages.push(message);
+    // This alert's first step is refused, and every other message is taken.
+    response.writeHead(message.alert === "refused" && message.step === 0 ? 500 : 200).end();
+  });
+});
+let vars: string[] = [];
+
+before(async () => {
+  await once(channel.listen(0, "127.0.0.1"), "listening");
+  const { port } = channel.address() as AddressInfo;
+  vars = ["PLAN_WAITS_MS:4000,4000", `CHANNEL_URL:http://127.0.0.1:${port}`];
+  await start(vars);
+});
+after(async () => {
+  await clean();
+  channel.close();
+});
+
+async function call(method: string, path: string, authorization = `Bearer ${secret}`): Promise<[number, State]> {
+  const reply = await fetch(`${address()}/pager/${path}`, { method, headers: { authorization } });
+  const text = await reply.text();
+  return [reply.status, (reply.ok ? JSON.parse(text) : {}) as State];
+}
+
+async function until(id: string, ready: (state: State) => boolean): Promise<State> {
+  let state: State | undefined;
+  for (let tries = 0; tries < 60; tries += 1) {
+    [, state] = await call("GET", id);
+    if (ready(state)) return state;
+    await sleep(500);
+  }
+  throw new Error(`${id} is ${JSON.stringify(state)}\n${output().slice(-3000)}`);
+}
+
+const ended = ({ status }: State) => status === "unanswered";
+const sent = (id: string) => messages.filter(({ alert }) => alert === id);
+const steps = (id: string) => sent(id).map(({ step }) => step);
+const events = ({ history }: State) => history.map(({ what, step }) => `${what} ${String(step)}`);
+
+test("the same key a hundred times at once is one alert", async () => {
+  const replies = await Promise.all(Array.from({ length: 100 }, () => call("POST", "busy")));
+  assert.ok(replies.every(([status, state]) => status === 200 && state.status === "open" && state.round === 0));
+  await until("busy", ({ history }) => history.length > 1);
+  assert.deepEqual(steps("busy"), [0]);
+  await call("POST", "busy/resolve");
+});
+
+test("an alert survives a forced restart, reaches every step, and ends with one last message", async () => {
+  assert.equal((await call("POST", "normal"))[0], 200);
+  await until("normal", ({ history }) => history.length > 1);
+  await kill();
+  await start(vars);
+  const state = await until("normal", ended);
+  assert.deepEqual(events(state), ["opened 0", "taken 0", "timed out 0", "taken 1", "timed out 1"]);
+  assert.ok(state.history.every(({ at_ms }, index) => at_ms >= (state.history[index - 1]?.at_ms ?? 1)));
+  await sleep(500);
+  assert.deepEqual(sent("normal").slice(0, 2), [
+    { alert: "normal", round: 0, step: 0 },
+    { alert: "normal", round: 0, step: 1 },
+  ]);
+  assert.deepEqual(sent("normal").slice(2), [{ alert: "normal", unanswered: true }]);
+});
+
+test("a refused message leads to the next step at once", async () => {
+  await call("POST", "refused");
+  const state = await until("refused", ({ history }) => history.length > 2);
+  assert.deepEqual(events(state), ["opened 0", "refused 0", "taken 1"]);
+  const [opened, , taken] = state.history;
+  assert.ok((taken?.at_ms ?? Infinity) - (opened?.at_ms ?? 0) < 4000, "nobody waited for the timer");
+  await call("POST", "refused/resolve");
+});
+
+test("a resolved alert contacts nobody else, and its key can start again", async () => {
+  await call("POST", "over");
+  await until("over", ({ history }) => history.length > 1);
+  assert.equal((await call("POST", "over/resolve"))[1].status, "resolved");
+  await sleep(5000);
+  assert.deepEqual(steps("over"), [0]);
+  assert.equal((await call("POST", "over"))[1].round, 1);
+  await call("POST", "over/resolve");
+});
+
+test("a wrong secret, a wrong key and an unknown alert are refused", async () => {
+  assert.equal((await call("POST", "secretless", "Bearer wrong"))[0], 401);
+  assert.equal((await call("GET", "secretless"))[0], 404);
+  assert.equal((await call("POST", "secretless/resolve"))[0], 404);
+  assert.equal((await call("POST", "not_allowed"))[0], 404);
+  assert.equal((await call("DELETE", "busy"))[0], 405);
+  assert.ok(!output().includes(secret));
+});

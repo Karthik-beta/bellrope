@@ -33,6 +33,8 @@ What is proven about Bellrope, what is only tested, and what has to be trusted. 
 | The adapter carries out actions in order and survives a crash after any change | [`journey.rs`](crates/cloudflare/tests/journey.rs) |
 | An alert that keeps failing is tried again, and holds up no other | `journey.rs`, and `journey.test.ts` in Cloudflare's local runtime |
 | An engine alert survives a crash after any change, and nobody is skipped | [`pager.rs`](crates/cloudflare/tests/pager.rs), in memory |
+| An engine alert survives a forced restart, a refused message leads on at once, 100 identical requests make one alert, and the last message is sent | [`pager.test.ts`](tests/skeleton/pager.test.ts), in Cloudflare's runtime on one machine |
+| What an engine alert saves can be read again, and damage is noticed | [`saved.rs`](crates/cloudflare/tests/saved.rs) |
 | Many alerts with random delays, crashes and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs) |
 | The Worker's secret check, storage, timers and logs | [`journey.test.ts`](tests/skeleton/journey.test.ts), in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |

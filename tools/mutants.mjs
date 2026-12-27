@@ -45,6 +45,8 @@ if (isMain(import.meta.url)) {
       "crates/cloudflare/src/journey.rs",
       "--file",
       "crates/cloudflare/src/pager.rs",
+      "--file",
+      "crates/cloudflare/src/saved.rs",
       "--no-shuffle",
       "--colors",
       "never",
