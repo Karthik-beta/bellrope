@@ -1,0 +1,117 @@
+/* Bellrope design tokens. This file is the source: other documents explain it, and it wins if they differ.
+   Use the roles in pages and components. Use the palette only to define a role. */
+
+:root {
+  color-scheme: light;
+
+  /* Palette */
+  --color-silver: #e9edf1;
+  --color-silver-mid: #dde3e9;
+  --color-silver-deep: #c6cfd8;
+  --color-paper: #f7f9fb;
+  --color-white: #ffffff;
+  --color-ink: #141b2b;
+  --color-night: #0f1524;
+  --color-code: #090d18;
+  --color-raised: #1f2b47;
+  --color-dusk: #2b3a5c;
+  --color-slate: #4a5568;
+  --color-wire: #8d9aab;
+  --color-line: #cfd7df;
+  --color-pale: #c5cfde;
+  --color-signal: #ff5a1f;
+  --color-wash: #ffd9c9;
+  --color-alarm: #b3123c;
+
+  /* Roles: surfaces */
+  --surface-sky: linear-gradient(180deg, var(--color-silver), var(--color-silver-mid) 52%, var(--color-silver-deep));
+  --surface-page: var(--color-paper);
+  --surface-panel: var(--color-white);
+  --surface-quiet: var(--color-silver);
+  --surface-dark: var(--color-night);
+  --surface-code: var(--color-code);
+
+  /* Roles: text */
+  --text-main: var(--color-ink);
+  --text-quiet: var(--color-slate);
+  --text-on-dark: var(--color-white);
+  --text-on-dark-quiet: var(--color-pale);
+
+  /* Roles: actions */
+  --action: var(--color-ink);
+  --action-text: var(--color-white);
+  --action-second: var(--color-silver-mid);
+  --action-second-text: var(--color-ink);
+  --action-hover: var(--color-signal);
+  --action-hover-text: var(--color-ink);
+
+  /* Roles: the state of an alert */
+  --state-waiting: var(--color-silver-mid);
+  --state-waiting-text: var(--color-ink);
+  --state-calling: var(--color-signal);
+  --state-calling-text: var(--color-ink);
+  --state-answered: var(--color-ink);
+  --state-answered-text: var(--color-white);
+  --state-unanswered: var(--color-alarm);
+  --state-unanswered-text: var(--color-white);
+
+  /* Roles: edges */
+  --edge: var(--color-line);
+  --edge-field: var(--color-slate);
+  --edge-error: var(--color-alarm);
+  --focus: var(--color-ink);
+  --focus-on-dark: var(--color-signal);
+  --focus-width: 3px;
+  --focus-gap: 3px;
+
+  /* Type */
+  --font-text: "Hanken Grotesk", system-ui, sans-serif;
+  --font-code: "Spline Sans Mono", ui-monospace, monospace;
+  --weight-light: 300;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --size-headline: clamp(2.7rem, 5.5vw, 6rem);
+  --size-section: clamp(2.1rem, 4.4vw, 4.3rem);
+  --size-title: 1.85rem;
+  --size-lead: clamp(1.1rem, 1.5vw, 1.3rem);
+  --size-text: 1.125rem;
+  --size-small: 1rem;
+  --size-code: 0.9375rem;
+  --leading-headline: 1.04;
+  --leading-title: 1.2;
+  --leading-text: 1.55;
+  --leading-code: 1.75;
+  --tracking-headline: -0.038em;
+  --tracking-title: -0.022em;
+  --measure: 38em;
+
+  /* Space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-page: clamp(20px, 4.4vw, 72px);
+  --space-section: clamp(72px, 13vh, 150px);
+
+  /* Shape */
+  --radius-control: 999px;
+  --radius-inner: 12px;
+  --radius-panel: 20px;
+  --shadow-screen: 0 40px 90px -40px rgb(11 18 32 / 67%);
+
+  /* Motion */
+  --motion-quick: 0.18s ease-out;
+  --motion-settle: 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-quick: 0s;
+    --motion-settle: 0s;
+  }
+}

@@ -14,6 +14,7 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | `tools/` | Small scripts used by the tasks in `mise.toml` |
 | `docs/` | Requirements, status and other documents. Copied to the wiki after each merge |
 | `docs/decisions/` | Records of decisions |
+| `docs/design/` | The design system: colours, design tokens and rules for later phases. Nothing uses it yet |
 | `docs/guides/` | Recipes for common jobs, choices already made and the style guide |
 | `LICENSES/` | Licence texts under the names that REUSE expects |
 | `.claude/` | Limits and hooks for coding agents |
