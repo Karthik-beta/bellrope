@@ -4,17 +4,18 @@ Bellrope will be an open-source on-call pager. It is in Phase 0: the workshop is
 
 ## Find your way
 
-| You need | Read |
-| --- | --- |
-| Where the work stands | [docs/status.md](docs/status.md) |
-| One requirement, decision, threat, failure or proof | Run `mise run find -- ARC-1` |
-| The right place for a vague request | Run `mise run find -- "timer counted twice"` |
-| What may depend on what | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| How to do a common job, and when it is done | [docs/guides/recipes.md](docs/guides/recipes.md) |
-| Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md) |
-| How to send an alert to the skeleton | [docs/guides/skeleton.md](docs/guides/skeleton.md) |
-| What is proven, assumed and only tested | [PROOFS.md](PROOFS.md) |
-| Every requirement | [docs/prd.md](docs/prd.md). Look up a code instead of reading it all |
+| You need                                            | Read                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Where the work stands                               | [docs/status.md](docs/status.md)                                                                       |
+| One requirement, decision, threat, failure or proof | Run `mise run find -- ARC-1`                                                                           |
+| The right place for a vague request                 | Run `mise run find -- "timer counted twice"`                                                           |
+| What may depend on what                             | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                     |
+| Where code is defined and used                      | The LSP tool. Its first answers are empty while it reads the project, so wait 20 seconds and ask again |
+| How to do a common job, and when it is done         | [docs/guides/recipes.md](docs/guides/recipes.md)                                                       |
+| Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md)                                                       |
+| How to send an alert to the skeleton                | [docs/guides/skeleton.md](docs/guides/skeleton.md)                                                     |
+| What is proven, assumed and only tested             | [PROOFS.md](PROOFS.md)                                                                                 |
+| Every requirement                                   | [docs/prd.md](docs/prd.md). Look up a code instead of reading it all                                   |
 
 Folders with rules of their own have their own `AGENTS.md`. Read it before you change anything there.
 
