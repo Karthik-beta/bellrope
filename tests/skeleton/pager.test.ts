@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { planVariable } from "../../tools/worker.mjs";
-import { address, clean, kill, output, senders, start } from "./runtime.ts";
+import { address, clean, kill, output, recent, senders, start } from "./runtime.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
 type Message = { alert: string; round?: number; step?: number; unanswered?: boolean };
@@ -65,7 +65,7 @@ async function until(id: string, ready: (state: State) => boolean): Promise<Stat
     if (ready(state)) return state;
     await sleep(500);
   }
-  throw new Error(`${id} is ${JSON.stringify(state)}\n${output().slice(-3000)}`);
+  throw new Error(`${id} is ${JSON.stringify(state)}\n${recent()}`);
 }
 
 const ended = ({ status }: State) => status === "unanswered";

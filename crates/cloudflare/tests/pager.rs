@@ -2,7 +2,7 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{handle, report, wake};
+use bellrope_cloudflare::pager::{alarm_at, handle, report, wake};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status};
 use pocket::{now, Crash, Pocket};
 
@@ -292,4 +292,26 @@ fn an_alert_whose_alarm_is_always_lost_still_reaches_everyone() {
         assert_eq!((reached, status(&host)), (vec![0, 1], Some(Status::Unanswered)));
         assert!(host.last_messages.get() >= 1);
     }
+}
+
+#[test]
+fn an_alarm_is_never_set_to_the_time_that_is_running() {
+    let now_ms = 100_000;
+    assert_eq!(alarm_at(None, now_ms, now_ms), Some(now_ms + 1));
+    assert_eq!(alarm_at(None, 5, now_ms), Some(now_ms + 1), "late work runs at once");
+    assert_eq!(alarm_at(None, now_ms + 9, now_ms), Some(now_ms + 9));
+    assert_eq!(
+        alarm_at(Some(now_ms + 5), now_ms + 9, now_ms),
+        None,
+        "it wakes sooner already"
+    );
+    assert_eq!(alarm_at(Some(now_ms + 9), now_ms + 9, now_ms), None);
+    assert_eq!(alarm_at(Some(now_ms + 9), now_ms + 5, now_ms), Some(now_ms + 5));
+}
+
+#[test]
+fn an_alarm_that_is_a_minute_late_is_set_again() {
+    let now_ms = 100_000;
+    assert_eq!(alarm_at(Some(40_000), now_ms + 9, now_ms), None, "it may still come");
+    assert_eq!(alarm_at(Some(39_999), now_ms + 9, now_ms), Some(now_ms + 1));
 }
