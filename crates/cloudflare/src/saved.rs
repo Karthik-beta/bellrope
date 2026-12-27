@@ -1,6 +1,7 @@
 //! How an engine alert is written to storage, as plain numbers.
 //!
-//! The first number is the format's version, so that a later one can still read this (ENG-11).
+//! The first number is the format's version, so that a later one can still read this (ENG-11). Before you change
+//! anything here, read "Change what is stored" in `docs/guides/recipes.md`.
 
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 
@@ -27,6 +28,8 @@ pub struct Saved {
     pub last_message_until_ms: Option<u64>,
     /// How many lines its history has.
     pub lines: u64,
+    /// When the last of them was added. An alert that has ended is deleted some time after this (KEEP-4).
+    pub changed_ms: u64,
 }
 
 impl Saved {
@@ -48,6 +51,7 @@ impl Saved {
             plan.return_after_ms.unwrap_or(0),
             alert.refused.into(),
             plan.steps_per_pass.into(),
+            self.changed_ms,
         ];
         numbers.extend(&plan.waits_ms);
         numbers
@@ -56,8 +60,8 @@ impl Saved {
     /// Reads stored numbers. `None` means that they are damaged, or from a version this one doesn't know.
     #[must_use]
     pub fn read(numbers: &[u64]) -> Option<Self> {
-        let (fields, waits_ms) = numbers.split_first_chunk::<12>()?;
-        let [version, status, round, step, sent, returns, until_ms, lines, has_return, return_ms, refused, pass] =
+        let (fields, waits_ms) = numbers.split_first_chunk::<13>()?;
+        let [version, status, round, step, sent, returns, until_ms, lines, has_return, return_ms, refused, pass, at] =
             *fields;
         if version != VERSION {
             return None;
@@ -77,6 +81,7 @@ impl Saved {
             },
             last_message_until_ms: (until_ms > 0).then_some(until_ms),
             lines,
+            changed_ms: at,
         })
     }
 }

@@ -3,16 +3,21 @@
 //! A message is never sent while a request waits. The request saves the alert and asks to be woken,
 //! and [`wake`] sends whatever the saved alert still needs. A crash before that is noticed repeats it.
 
-use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, Timer};
+use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, Status, Timer};
 
 /// How long the last message is tried before it is given up.
 pub const LAST_MESSAGE_FOR_MS: u64 = 60 * 60_000;
 /// The time between two tries. Each one costs stored rows, so it isn't shorter.
 pub const LAST_MESSAGE_EVERY_MS: u64 = 5 * 60_000;
+/// How long an alert is kept after it ended (KEEP-4).
+pub const KEEP_MS: u64 = 30 * 24 * 60 * 60_000;
+/// How long to wait before a run that failed is repeated.
+pub const RETRY_MS: u64 = 30_000;
 
 /// Everything the engine needs from the outside, for one alert.
 ///
-/// Every change must be safely stored before its method returns.
+/// No change may be lost while a later one is kept, and nothing may leave the program before the changes
+/// that came first are stored. While storage is read or changed, no other event may be handled.
 #[expect(async_fn_in_trait, reason = "only used inside this project, on one thread")]
 pub trait Host {
     /// What a failed call returns.
@@ -43,6 +48,10 @@ pub trait Host {
     async fn send_last_message(&self) -> bool;
     /// Notes that the last message was sent or given up.
     async fn last_message_done(&self) -> Result<(), Self::Error>;
+    /// When [`Host::save`] last ran. An alert that has ended isn't saved again, so this is when it ended.
+    async fn changed_ms(&self) -> Result<Option<u64>, Self::Error>;
+    /// Deletes the alert, its history and its timers together, so that nothing is left.
+    async fn delete(&self) -> Result<(), Self::Error>;
 }
 
 /// Handles one event, and returns the alert's new state. `plan` is the current plan. An open alert keeps
@@ -66,7 +75,11 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
         _ => kept,
     }
     .unwrap_or(&nobody);
-    let decision = decide(plan, alert, event);
+    let before = match event {
+        Event::Received { now_ms } if alert.is_none() => now_ms.checked_sub(1).map(unused),
+        _ => alert,
+    };
+    let decision = decide(plan, before, event);
     for action in decision.actions() {
         match action {
             Action::SetTimer { timer, due_ms } => {
@@ -87,7 +100,22 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
     Ok(decision.alert)
 }
 
-/// Fires the timers that are due, sends what is still to be sent, and returns when to wake again.
+/// What the core is told about a key without a saved alert: that one ended in this round.
+///
+/// The first round is then the time in milliseconds, and never one that a deleted alert had. Its buttons stay
+/// in the channel for ever, and with the same round they would answer the new alert (TEL-2).
+fn unused(round: u64) -> Alert {
+    Alert {
+        status: Status::Resolved,
+        place: Place { round, step: 0 },
+        sent: false,
+        refused: false,
+        returns: false,
+    }
+}
+
+/// Fires the timers that are due, sends what is still to be sent, and returns when to wake again. An alert
+/// that ended long enough ago is deleted.
 ///
 /// # Errors
 ///
@@ -109,10 +137,53 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
             host.last_message_done().await?;
         }
     }
-    report(host).await
+    let next = report(host).await?;
+    if next.is_some() {
+        return Ok(next);
+    }
+    // Read again, because the alert can have started over while the list was told.
+    let Some(delete_ms) = delete_at(host).await? else {
+        return Ok(None);
+    };
+    if host.now_ms() < delete_ms {
+        return Ok(Some(delete_ms));
+    }
+    host.delete().await?;
+    Ok(None)
+}
+
+/// When the alert may be deleted. `None` means that it is open, comes back later, or doesn't exist.
+///
+/// An acknowledged alert that never comes back has ended too: the only thing that can still happen is that
+/// its sender resolves it or starts it again.
+async fn delete_at<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    let ended = host.load().await?.is_some_and(|(alert, _)| match alert.status {
+        Status::Open => false,
+        Status::Acknowledged => !alert.returns,
+        Status::Resolved | Status::Unanswered => true,
+    });
+    let changed_ms = host.changed_ms().await?;
+    Ok(changed_ms
+        .filter(|_| ended)
+        .map(|changed_ms| changed_ms.saturating_add(KEEP_MS)))
+}
+
+/// When to wake again after a run that failed: after [`RETRY_MS`], or sooner if a timer fires before that (F-17).
+pub async fn retry_at<H: Host>(host: &H) -> u64 {
+    let now_ms = host.now_ms();
+    // If not even the timers can be read, the usual wait is all that is known.
+    let timers = host.timers().await.unwrap_or_default();
+    let ahead = timers.into_iter().map(|(due_ms, _)| due_ms);
+    // A timer that is already late may be what failed, so it waits like everything else.
+    ahead
+        .filter(|due_ms| *due_ms > now_ms)
+        .fold(now_ms.saturating_add(RETRY_MS), u64::min)
 }
 
 /// Brings the list of open alerts up to date, and returns when the alert has something to do.
+///
+/// Being deleted doesn't count. The list would hold every alert for 30 days, and each minute's check reads all of
+/// it. If the alarm of an ended alert is lost, it stays stored until its key is used again, and nobody is missed.
 ///
 /// "Accepted" may only be answered after this, so that a second mechanism knows the alert (KEEP-2).
 ///

@@ -32,6 +32,7 @@ pub struct Pocket {
     pub timers: RefCell<Vec<(u64, Timer)>>,
     pub history: RefCell<Vec<(Entry, Place)>>,
     pub last_message_until_ms: Cell<Option<u64>>,
+    pub changed_ms: Cell<Option<u64>>,
     /// What the list of open alerts says about this one.
     pub listed_ms: Cell<Option<u64>>,
     /// When the program runs again by itself.
@@ -83,6 +84,7 @@ impl Host for Pocket {
         }
         *self.saved.borrow_mut() = Some((alert, plan.clone()));
         self.history.borrow_mut().push((entry, at));
+        self.changed_ms.set(Some(self.now_ms.get()));
         if alert.status == Status::Unanswered {
             self.last_message_until_ms
                 .set(Some(self.now_ms.get() + LAST_MESSAGE_FOR_MS));
@@ -143,6 +145,21 @@ impl Host for Pocket {
     async fn last_message_done(&self) -> Result<(), Crash> {
         self.change()?;
         self.last_message_until_ms.set(None);
+        Ok(())
+    }
+
+    async fn changed_ms(&self) -> Result<Option<u64>, Crash> {
+        Ok(self.changed_ms.get())
+    }
+
+    async fn delete(&self) -> Result<(), Crash> {
+        self.change()?;
+        self.saved.take();
+        self.timers.take();
+        self.history.take();
+        self.last_message_until_ms.take();
+        self.changed_ms.take();
+        self.alarm_ms.take();
         Ok(())
     }
 }

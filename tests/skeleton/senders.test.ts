@@ -32,14 +32,15 @@ before(() => start(vars));
 after(clean);
 
 test("the text is saved with the alert, joining keeps the first one, and a new round takes the new one", async () => {
-  assert.equal((await state(await send("POST", "disk", other, text))).text, text);
+  const first = await state(await send("POST", "disk", other, text));
+  assert.equal(first.text, text);
   assert.equal((await state(await send("POST", "disk", other, "Another text"))).text, text);
   await kill();
   await start(vars);
   assert.equal((await state(await send("GET", "disk", other))).text, text);
   assert.equal((await state(await send("POST", "disk/resolve", other))).status, "resolved");
   const again = await state(await send("POST", "disk", other, "Another text"));
-  assert.deepEqual([again.round, again.text], [1, "Another text"]);
+  assert.deepEqual([again.round, again.text], [first.round + 1, "Another text"]);
 });
 
 test("a refused request says why and saves nothing", async () => {

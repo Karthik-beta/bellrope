@@ -38,6 +38,22 @@ Common jobs, step by step. Each one ends with what "done" means. For every job, 
 
 **Done when** the model check passes and the replay covers the action.
 
+## Change what is stored
+
+Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).
+
+What is stored: the numbers in `crates/cloudflare/src/saved.rs`, the names `alert`, `line:` and `timer:` in `engine_object.rs`, and `open:` in `open_alerts.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
+
+1. **First release: read both, write the old one.** `Saved::read` learns version 2 and still reads version 1. A field that version 1 doesn't have gets a value that changes nothing. `Saved::write` stays as it is.
+2. Add fixed examples of version 2 next to `version_1_stays_readable` in `crates/cloudflare/tests/saved.rs`. Never change or remove an example.
+3. Deploy it, and wait until you are sure that you won't go back to a release before it.
+4. **Second release: write version 2.** Going back one release is now safe, because the first release reads it. Going back two isn't.
+5. Keep reading version 1. An open or acknowledged alert can be older than 30 days.
+
+Version 1 is fixed from the first time the engine is deployed.
+
+**Done when** the examples of every version pass in both releases.
+
 ## Add a dependency
 
 1. Look for a way without it: the standard library, or a package that is already here.
