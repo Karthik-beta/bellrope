@@ -57,7 +57,9 @@ const events = ({ history }: State) => history.map(({ what, step }) => `${what} 
 
 test("the same key a hundred times at once is one alert", async () => {
   const replies = await Promise.all(Array.from({ length: 100 }, () => call("POST", "busy")));
-  assert.ok(replies.every(([status, state]) => status === 200 && state.status === "open" && state.round === 0));
+  const round = replies[0]?.[1].round ?? 0;
+  assert.ok(round > 0 && round <= Date.now(), "the first round is the time");
+  assert.ok(replies.every(([status, state]) => status === 200 && state.status === "open" && state.round === round));
   await until("busy", ({ history }) => history.length > 1);
   assert.deepEqual(steps("busy"), [0]);
   await call("POST", "busy/resolve");
@@ -72,9 +74,10 @@ test("an alert survives a forced restart, reaches every step, and ends with one 
   assert.deepEqual(events(state), ["opened 0", "taken 0", "timed out 0", "taken 1", "timed out 1"]);
   assert.ok(state.history.every(({ at_ms }, index) => at_ms >= (state.history[index - 1]?.at_ms ?? 1)));
   await sleep(500);
+  const { round } = state;
   assert.deepEqual(sent("normal").slice(0, 2), [
-    { alert: "normal", round: 0, step: 0 },
-    { alert: "normal", round: 0, step: 1 },
+    { alert: "normal", round, step: 0 },
+    { alert: "normal", round, step: 1 },
   ]);
   assert.deepEqual(sent("normal").slice(2), [{ alert: "normal", unanswered: true }]);
 });
@@ -91,11 +94,26 @@ test("a refused message leads to the next step at once", async () => {
 test("a resolved alert contacts nobody else, and its key can start again", async () => {
   await call("POST", "over");
   await until("over", ({ history }) => history.length > 1);
-  assert.equal((await call("POST", "over/resolve"))[1].status, "resolved");
+  const [, first] = await call("POST", "over/resolve");
+  assert.equal(first.status, "resolved");
   await sleep(5000);
   assert.deepEqual(steps("over"), [0]);
-  assert.equal((await call("POST", "over"))[1].round, 1);
+  assert.equal((await call("POST", "over"))[1].round, first.round + 1);
   await call("POST", "over/resolve");
+});
+
+test("an alert that ended is deleted, and its old round never comes back", async () => {
+  // For this key, almost all of the 30 days have already passed.
+  const [, first] = await call("POST", "old-1");
+  await until("old-1", ({ history }) => history.length > 1);
+  assert.equal((await call("POST", "old-1/resolve"))[0], 200);
+  for (let tries = 0; tries < 40 && (await call("GET", "old-1"))[0] !== 404; tries += 1) await sleep(500);
+  assert.equal((await call("GET", "old-1"))[0], 404);
+  const [, again] = await call("POST", "old-1");
+  assert.ok(again.round > first.round + 1);
+  assert.equal(again.history[0]?.what, "opened");
+  assert.equal(again.history.filter(({ what }) => what === "resolved").length, 0, "the old history is gone");
+  await call("POST", "old-1/resolve");
 });
 
 async function check(): Promise<void> {
@@ -106,7 +124,7 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   // These never get an alarm, so only the check can move them.
   const lost = Array.from({ length: 99 }, (_, at) => `lost-${at}`);
   await Promise.all([...lost, "damaged-1"].map((id) => call("POST", id)));
-  await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"failed"'));
+  await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"alarm failed"'));
   assert.equal((await call("GET", "damaged-1"))[0], 500);
   assert.equal(sent("lost-0").length, 0, "without the check, nothing happens");
   const waiting = () => lost.filter((id) => !sent(id).some(({ unanswered }) => unanswered));

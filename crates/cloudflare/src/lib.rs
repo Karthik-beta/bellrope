@@ -4,6 +4,7 @@
 //! which are built for WebAssembly, touch the `worker` crate.
 
 pub mod journey;
+pub mod log;
 pub mod pager;
 pub mod saved;
 

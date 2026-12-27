@@ -44,6 +44,8 @@ if (isMain(import.meta.url)) {
       "--file",
       "crates/cloudflare/src/journey.rs",
       "--file",
+      "crates/cloudflare/src/log.rs",
+      "--file",
       "crates/cloudflare/src/pager.rs",
       "--file",
       "crates/cloudflare/src/saved.rs",
