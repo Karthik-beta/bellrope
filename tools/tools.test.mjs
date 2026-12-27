@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
 import { CHECKS, groupsFor, tail } from "./check.mjs";
@@ -10,7 +14,7 @@ import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmenti
 import { finding } from "./finish.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
-import { read } from "./lib.mjs";
+import { git, lines, read, root } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
@@ -373,4 +377,39 @@ test("a protected file changed by any other way is noticed at the end", () => {
   assert.match(finding(["tools/check.mjs", "README.md"], false) ?? "", /tools\/ is protected/);
   assert.equal(finding(["tools/check.mjs"], true), undefined);
   assert.equal(finding(["README.md"], false), undefined);
+});
+
+test("a protected change that is already committed is noticed at the end, once", () => {
+  const copy = mkdtempSync(join(tmpdir(), "bellrope-"));
+  /** @param {string[]} args */
+  const inCopy = (...args) => {
+    const run = spawnSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.invalid", ...args], { cwd: copy });
+    assert.equal(run.status, 0, String(run.stderr));
+  };
+  /** @param {object} event */
+  const finish = (event, unlock = "") => {
+    const env = { ...process.env, CHECK_BASE: "", BELLROPE_UNLOCK: unlock };
+    const input = JSON.stringify(event);
+    return spawnSync(process.execPath, ["tools/finish.mjs"], { cwd: copy, env, input, encoding: "utf8" });
+  };
+  try {
+    for (const name of ["finish", "guard", "honesty", "lib"])
+      cpSync(join(root, `tools/${name}.mjs`), join(copy, `tools/${name}.mjs`));
+    inCopy("init", "--quiet");
+    inCopy("add", "--all");
+    inCopy("commit", "--quiet", "--message", "one");
+    assert.equal(finish({}).status, 0, "without origin/main there is nothing to compare with");
+    inCopy("update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(copy, "budgets.json"), "{}");
+    inCopy("add", "--all");
+    inCopy("commit", "--quiet", "--message", "two");
+    const sent = finish({});
+    assert.equal(sent.status, 2);
+    assert.match(sent.stderr, /budgets\.json is protected[\s\S]*committed on this branch/);
+    assert.doesNotMatch(sent.stderr, /aren't committed/);
+    assert.equal(finish({ stop_hook_active: true }).status, 0);
+    assert.equal(finish({}, "1").status, 0);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });
