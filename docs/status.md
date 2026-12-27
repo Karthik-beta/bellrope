@@ -8,7 +8,6 @@
 
 | What | Why it waits |
 | --- | --- |
-| Deploying the skeleton | Every deployment needs approval. SKL-5, SKL-7 and SKL-9 can only be shown on Cloudflare |
 | Fresh agent sessions for AGT-8, AGT-9, AGT-17 and DOC-10 | Each run costs money. For AGT-9: `mise run trial -- COMMAND` |
 | Accepting ADR-0001 to ADR-0004 | They are proposals until then |
 | Turning on Discussions (COM-2) | A repository setting |
@@ -17,6 +16,8 @@
 
 ## For the next session
 
+- The skeleton is deployed on Cloudflare, with made-up alerts only. `mise run destroy` removes it.
+- CPU time on Cloudflare: the slowest of 100 requests took 4 ms, and 5 ms after a rest. While versions were being switched, two calls took 11 and 12 ms. They succeeded, but the free plan's limit is 10 ms.
 - An agent can't merge here (AGT-4). The maintainer merges, and opens protected files for one session with `BELLROPE_UNLOCK=1`.
 - The dev container needs about five minutes to build when its tools changed, and about one minute otherwise.
 - `cargo fmt` doesn't format code inside `verus!` blocks. `verusfmt` would, and isn't in the approved list.
