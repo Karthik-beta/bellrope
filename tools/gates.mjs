@@ -1,13 +1,43 @@
 // Plants every broken example and expects its check to reject it (CHK-6).
-// Usage: gates.mjs [--quick | --slow | TEXT]. TEXT runs only the rules that contain it
+// Usage: gates.mjs [--part=K/N | TEXT]. TEXT runs only the rules that contain it
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CASES } from "../tests/gates/cases.mjs";
 import { CHECKS } from "./check.mjs";
-import { git, isMain, lines, report, root } from "./lib.mjs";
+import { git, isMain, lines, part, report, root } from "./lib.mjs";
 
 const copy = join(root, "target", "gates", "work");
+
+/** Seconds that the examples of a check took in CI on 27 December 2026. The others take less than ten. */
+const SECONDS = new Map([
+  ["journey", 108],
+  ["mutants", 60],
+  ["unit", 42],
+  ["proof", 40],
+  ["wasm-lint", 36],
+  ["coverage", 16],
+  ["model", 14],
+  ["wasm", 11],
+]);
+
+/** @param {string} check */
+const seconds = (check) => SECONDS.get(check) ?? 2;
+
+/**
+ * Shares the examples between parts that take about as long. Those of one check stay together, and reuse its build.
+ * @param {import("../tests/gates/cases.mjs").Case[]} cases
+ * @param {number} parts
+ */
+export function shares(cases, parts) {
+  const found = Array.from({ length: parts }, () => ({ total: 0, cases: /** @type {typeof cases} */ ([]) }));
+  for (const check of [...new Set(cases.map((example) => example.check))].toSorted((a, b) => seconds(b) - seconds(a))) {
+    const lightest = found.reduce((least, next) => (next.total < least.total ? next : least));
+    lightest.total += seconds(check);
+    lightest.cases.push(...cases.filter((example) => example.check === check));
+  }
+  return found.map((share) => share.cases);
+}
 
 /** @param {string[]} args */
 const inCopy = (...args) => {
@@ -72,18 +102,14 @@ function reject(example, start) {
 }
 
 if (isMain(import.meta.url)) {
-  const only = process.argv[2] ?? "";
-  const start = prepare();
-  const slow = new Set(CHECKS.filter((check) => check.slow).map(({ name }) => name));
-  const chosen = CASES.filter(({ rule, check }) =>
-    only.startsWith("--") ? slow.has(check) === (only === "--slow") : `${rule} ${check}`.includes(only),
+  const [at, parts] = part(process.argv);
+  const text = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "";
+  const chosen = (shares(CASES, parts)[at - 1] ?? []).filter(({ rule, check }) => `${rule} ${check}`.includes(text));
+  const problems = CHECKS.filter(({ name }) => name !== "gates" && !CASES.some(({ check }) => check === name)).map(
+    ({ name }) => `${name} has no broken example in tests/gates/cases.mjs`,
   );
-  const problems =
-    only !== "--quick"
-      ? []
-      : CHECKS.filter(({ name }) => !name.startsWith("gates") && !CASES.some(({ check }) => check === name)).map(
-          ({ name }) => `${name} has no broken example in tests/gates/cases.mjs`,
-        );
+  if (!chosen.length) problems.push("No broken example was tried, so nothing was tested");
+  const start = prepare();
   for (const example of chosen) {
     const began = Date.now();
     const problem = reject(example, start);

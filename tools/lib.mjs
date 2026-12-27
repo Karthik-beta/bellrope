@@ -35,6 +35,17 @@ export const changedFiles = (from = base()) => [
  * @param {string} url */
 export const isMain = (url) => url === pathToFileURL(process.argv[1] ?? "").href;
 
+/** Which part of a check to do, counted from 1: --part=2/3. Without it, the only part.
+ * @param {string[]} args
+ * @returns {[number, number]} */
+export function part(args) {
+  const given = args.find((arg) => arg.startsWith("--part"));
+  if (!given) return [1, 1];
+  const [, at = 0, parts = 0] = given.match(/^--part=(\d+)\/(\d+)$/)?.map(Number) ?? [];
+  if (at < 1 || at > parts) throw new Error(`${given} isn't a part. Use --part=K/N, with K from 1 to N`);
+  return [at, parts];
+}
+
 /**
  * Prints each problem and exits with a failure if there is one.
  * @param {string[]} problems
