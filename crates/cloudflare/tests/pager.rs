@@ -9,6 +9,7 @@ use pocket::{now, Crash, Pocket};
 fn plan(waits_ms: &[u64], return_after_ms: Option<u64>) -> Plan {
     Plan {
         waits_ms: waits_ms.to_vec(),
+        steps_per_pass: 0,
         return_after_ms,
     }
 }
@@ -92,6 +93,27 @@ fn a_refused_message_leads_to_the_next_person_without_waiting() {
     assert_eq!(steps(&host), [0, 1, 2]);
 }
 
+/// Two people, and the plan runs three times. A channel that refuses everything can't use it up early.
+#[test]
+fn a_channel_that_refuses_everything_takes_as_long_as_the_plan_waits() {
+    let host = Pocket::default();
+    host.refuses.borrow_mut().extend(0..4);
+    let mut plan = plan(&[10; 6], None);
+    plan.steps_per_pass = 2;
+    receive(&host, &plan).unwrap();
+    run(&host, 9);
+    assert_eq!(steps(&host), [0, 1], "the second person is reached at once");
+    run(&host, 19);
+    assert_eq!(steps(&host), [0, 1, 2, 3], "then the plan waits before it repeats");
+    run(&host, 20);
+    assert_eq!(steps(&host), [0, 1, 2, 3, 4]);
+    host.refuses.borrow_mut().insert(5);
+    run(&host, 39);
+    assert_eq!((steps(&host).len(), status(&host)), (6, Some(Status::Open)));
+    run(&host, 40);
+    assert_eq!((status(&host), host.last_messages.get()), (Some(Status::Unanswered), 1));
+}
+
 #[test]
 fn after_an_answer_nobody_else_is_contacted() {
     for reply in [Answer::Acknowledge, Answer::Resolve] {
@@ -148,7 +170,7 @@ fn a_crash_after_any_change_loses_no_alert_and_skips_nobody() {
         for changes in 0..40 {
             let host = Pocket::default();
             let plan = plan(&[10, 10, 10], return_after_ms);
-            host.refuses.borrow_mut().insert(1);
+            host.refuses.borrow_mut().extend([1, 2]);
             host.changes_left.set(Some(changes));
             if receive(&host, &plan).is_err() {
                 // The sender got no "accepted", so it sends again.

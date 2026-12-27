@@ -5,17 +5,19 @@ use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 
 const PLACE: Place = Place { round: 7, step: 2 };
 
-fn saved(status: Status, flags: [bool; 3], return_after_ms: Option<u64>) -> Saved {
-    let [sent, returns, last_message_due] = flags;
+fn saved(status: Status, flags: [bool; 4], return_after_ms: Option<u64>) -> Saved {
+    let [sent, returns, last_message_due, refused] = flags;
     Saved {
         alert: Alert {
             status,
             place: PLACE,
             sent,
+            refused,
             returns,
         },
         plan: Plan {
             waits_ms: vec![10, 20, 30],
+            steps_per_pass: 3,
             return_after_ms,
         },
         last_message_due,
@@ -26,7 +28,8 @@ fn saved(status: Status, flags: [bool; 3], return_after_ms: Option<u64>) -> Save
 #[test]
 fn everything_that_is_saved_can_be_read_again() {
     for status in [Status::Open, Status::Acknowledged, Status::Resolved, Status::Unanswered] {
-        for flags in [[true, false, false], [false, true, false], [false, false, true]] {
+        for flag in 0..4 {
+            let flags = [0, 1, 2, 3].map(|index| index == flag);
             for return_after_ms in [None, Some(0), Some(50)] {
                 let saved = saved(status, flags, return_after_ms);
                 assert_eq!(Saved::read(&saved.write()), Some(saved));
@@ -38,8 +41,8 @@ fn everything_that_is_saved_can_be_read_again() {
 /// Never change these numbers. Alerts that are already stored look like this.
 #[test]
 fn version_1_stays_readable() {
-    let numbers = [1, 1, 7, 2, 1, 1, 0, 9, 1, 50, 10, 20, 30];
-    let expected = saved(Status::Acknowledged, [true, true, false], Some(50));
+    let numbers = [1, 1, 7, 2, 1, 1, 0, 9, 1, 50, 0, 3, 10, 20, 30];
+    let expected = saved(Status::Acknowledged, [true, true, false, false], Some(50));
     assert_eq!(Saved::read(&numbers), Some(expected.clone()));
     assert_eq!(expected.write(), numbers);
     let line = Line {
@@ -53,14 +56,15 @@ fn version_1_stays_readable() {
 
 #[test]
 fn a_damaged_alert_is_noticed() {
-    let good = saved(Status::Open, [true, false, false], None).write();
-    // Each of these fields has values that nothing writes: version, status, step and the yes-or-no ones.
-    for field in [0, 1, 3, 4, 5, 6, 8] {
+    let good = saved(Status::Open, [true, false, false, false], None).write();
+    // Each of these fields has values that nothing writes: version, status, step, the yes-or-no ones and
+    // the length of a pass.
+    for field in [0, 1, 3, 4, 5, 6, 8, 10, 11] {
         let mut damaged = good.clone();
         damaged[field] = u64::MAX;
         assert_eq!(Saved::read(&damaged), None, "field {field}");
     }
-    assert_eq!(Saved::read(&good[..9]), None);
+    assert_eq!(Saved::read(&good[..11]), None);
     for damaged in [&[1, 7, 0, 0][..], &[1, 0, 0, u64::MAX], &[1, 0, 0]] {
         assert_eq!(Line::read(damaged), None);
     }

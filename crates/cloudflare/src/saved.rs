@@ -46,6 +46,8 @@ impl Saved {
             self.lines,
             plan.return_after_ms.is_some().into(),
             plan.return_after_ms.unwrap_or(0),
+            alert.refused.into(),
+            plan.steps_per_pass.into(),
         ];
         numbers.extend(&plan.waits_ms);
         numbers
@@ -54,8 +56,8 @@ impl Saved {
     /// Reads stored numbers. `None` means that they are damaged, or from a version this one doesn't know.
     #[must_use]
     pub fn read(numbers: &[u64]) -> Option<Self> {
-        let (fields, waits_ms) = numbers.split_first_chunk::<10>()?;
-        let [version, status, round, step, sent, returns, due, lines, has_return, return_ms] = *fields;
+        let (fields, waits_ms) = numbers.split_first_chunk::<12>()?;
+        let [version, status, round, step, sent, returns, due, lines, has_return, return_ms, refused, pass] = *fields;
         if version != VERSION {
             return None;
         }
@@ -64,10 +66,12 @@ impl Saved {
                 status: *STATUSES.get(usize::try_from(status).ok()?)?,
                 place: place(round, step)?,
                 sent: flag(sent)?,
+                refused: flag(refused)?,
                 returns: flag(returns)?,
             },
             plan: Plan {
                 waits_ms: waits_ms.to_vec(),
+                steps_per_pass: u32::try_from(pass).ok()?,
                 return_after_ms: flag(has_return)?.then_some(return_ms),
             },
             last_message_due: flag(due)?,

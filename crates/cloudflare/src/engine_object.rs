@@ -120,6 +120,7 @@ fn plan(env: &Env) -> Result<Plan> {
     let waits_ms = waits_ms.collect::<std::result::Result<Vec<_>, _>>();
     Ok(Plan {
         waits_ms: waits_ms.map_err(|error| Error::RustError(format!("PLAN_WAITS_MS: {error}")))?,
+        steps_per_pass: 0,
         return_after_ms: None,
     })
 }

@@ -51,6 +51,7 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
     let alert = saved.as_ref().map(|(alert, _)| *alert);
     let nobody = Plan {
         waits_ms: Vec::new(),
+        steps_per_pass: 0,
         return_after_ms: None,
     };
     let kept = saved.as_ref().map(|(_, plan)| plan);
@@ -124,7 +125,7 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 
 /// Sends the message of the current step, if it is still to be sent.
 async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
-    // A refused message leads to the next step at once (ENG-6), so this can send more than one.
+    // A refused message leads to the next step at once, until the plan repeats (ENG-6). So this can send several.
     while let Some(place) = unsent(host).await? {
         let event = if host.contact(place).await {
             Event::Taken(place)
