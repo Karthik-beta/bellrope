@@ -87,13 +87,19 @@ test("a request without the agreed secret is refused", async () => {
   }
 });
 
-test("two people get the alert, a stranger can't answer, and every message shows who did", async () => {
+test("two people get the alert, a stranger can't answer, and every message shows who did", async (t) => {
+  // Also after a failure, so that the next tests don't fail for it.
+  t.after(() => restart(usual));
   await call("POST", "disk");
   // Who hasn't connected counts as refused, so nobody waits those ten minutes.
   const first = await message("disk", alex);
   assert.equal(first.text, `${text}\n\nAlert disk`);
   assert.deepEqual(labels(first), ["Acknowledge", "Resolve"]);
   assert.match(output(), /"alert_id":"disk","event":"pager","step":"not connected","error":"step 0"/);
+  // A stop before this is saved sends the message again, and then only the second one shows the answer.
+  await until("the saved message", async () =>
+    events(await call("GET", "disk")).includes("taken 1") ? true : undefined,
+  );
   // The open alert goes on with the people that it started with (PLAN-2).
   await restart(plan("step ghost 10m"));
   const second = await message("disk", sam);
@@ -122,7 +128,6 @@ test("two people get the alert, a stranger can't answer, and every message shows
     "acknowledged 2",
     "resolved 2",
   ]);
-  await restart(usual);
 });
 
 test("a button from an earlier round changes nothing, and neither does one that Bellrope didn't make", async () => {
