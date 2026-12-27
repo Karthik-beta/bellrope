@@ -554,6 +554,7 @@ If step 9 uncovers a new must-have, repeat from step 4 for that finding only. Th
 | F-16 | One timer that can’t be read holds up every alert, with a log entry every ten seconds. No version writes such a timer today | Change | A bad record harms one alert at most | Small | Phase 1 copies the fault | Good to have | Postponed to Phase 1, as a requirement of the engine |
 | F-17 | After a storage error, an alert that is due sooner can wait up to ten seconds longer | Change | Alerts stay on time | Small | A short delay | Good to have | Postponed to Phase 1 |
 | F-18 | A failure’s log entry can be invalid JSON, or name the wrong event | Change | Failures can be searched | Small | A failure is harder to find | Good to have | Postponed to Phase 1 |
+| F-19 | Some calls to the deployed Worker use more than the free plan’s 10 ms of CPU time: 12.0 ms was the slowest of 100, although half take about 1 ms (SKL-5) | Change | Cloudflare doesn’t cut calls off | A paid plan, or less work when the Worker starts | Cloudflare may stop calls that go over the limit often | Good to have | Postponed to Phase 1. No call failed |
 
 The review looked at commit `e63d41d` on 27 December 2026. Karthik delegated the decisions to the agent on the same day, and can change any of them.
 
