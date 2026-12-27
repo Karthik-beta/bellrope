@@ -17,6 +17,23 @@ pub const LAST_MESSAGE_EVERY_MS: u64 = if cfg!(feature = "test-faults") {
 pub const KEEP_MS: u64 = 30 * 24 * 60 * 60_000;
 /// How long to wait before a run that failed is repeated.
 pub const RETRY_MS: u64 = 30_000;
+/// How late an alarm is when it counts as lost.
+const LOST_MS: u64 = 60_000;
+
+/// The time to set the alarm to, so that it runs by `at_ms`. `None` means that the one in `set_ms` is soon enough.
+///
+/// Never now, because an alarm often runs in the very millisecond it was set for. Setting that time again while it
+/// runs changes nothing for Cloudflare, which then sees the alarm as done. It would stay stored, and never run.
+#[must_use]
+pub fn alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
+    let soonest = now_ms.saturating_add(1);
+    match set_ms {
+        // Whatever it was for is late, so it doesn't wait for `at_ms`.
+        Some(set_ms) if set_ms.saturating_add(LOST_MS) < now_ms => Some(soonest),
+        Some(set_ms) if set_ms <= at_ms => None,
+        _ => Some(at_ms.max(soonest)),
+    }
+}
 
 /// The most messages in one run. Cloudflare's free plan allows 50 requests in each, and a few are needed for the rest.
 pub const MOST_MESSAGES: u32 = 40;

@@ -77,7 +77,7 @@ impl Button {
         bytes.extend(self.place.step.to_be_bytes());
         let mut data = String::new();
         for three in bytes.as_chunks::<3>().0 {
-            let bits = three.iter().fold(0, |bits, byte| bits << 8 | usize::from(*byte));
+            let bits = three.iter().fold(0, |bits, byte| (bits << 8) + usize::from(*byte));
             data.extend([18, 12, 6, 0].map(|shift| char::from(BASE64URL[bits >> shift & 63])));
         }
         data
@@ -94,7 +94,7 @@ impl Button {
             let mut bits = 0_u32;
             for letter in four {
                 let value = BASE64URL.iter().position(|known| known == letter)?;
-                bits = bits << 6 | u32::try_from(value).ok()?;
+                bits = (bits << 6) + u32::try_from(value).ok()?;
             }
             bytes.extend(&bits.to_be_bytes()[1..]);
         }
