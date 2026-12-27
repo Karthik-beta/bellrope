@@ -61,12 +61,26 @@ It settles these rules for the code:
 
 It doesn't cover several alerts at once (ENG-9), a timer that never fires (ENG-10), saved data of older versions (ENG-11), or how long anything takes. That an alert always ends (ENG-2) follows from two things: whatever is still to happen has a timer, and each such timer moves the alert on.
 
+## What one object for each alert costs
+
+Measured on Cloudflare on 27 December 2026. Both versions got the same 60 made-up alerts, one at a time, and each alert was read once afterwards.
+
+| | One shared object | One for each alert |
+| --- | --- | --- |
+| Alerts counted exactly once | 60 of 60 | 60 of 60 |
+| Median time to answer | 0.42 s | 0.57 s |
+| Median CPU time | 0.9 ms | 0.9 ms |
+| Slowest CPU time, limit 10 ms | 7.2 ms | 8.3 ms |
+
+So each alert gets its own object. The example writes four stored rows for each alert, and the free plan allows 100,000 a day. The engine will write more, one set for each step. Cloudflare didn't report storage use for the separate objects in time, so that is still to be measured (KEEP-5).
+
+An object for each alert can't list the others. A list of open alerts is needed for ENG-10, and it is saved before "accepted" is answered (KEEP-2).
+
 ## Not in the first version
 
 Rotations and calendars, teams, sign-in, a web page, phone calls, and more than one channel. A plan names people directly.
 
 ## Order of work
 
-1. Measure the cost of one object for each alert on Cloudflare, with made-up alerts.
-2. Write the requirements for the first version, each with a pass check.
-3. Build the core, then the Telegram channel, then a demo.
+1. Build the core, with proofs, and replay the model against it.
+2. Build the adapter for Cloudflare, then Telegram, then a demo. [The requirements](first-version.md) say what each needs.
