@@ -135,7 +135,11 @@ Only the maintainer deploys, or approves it for one session. The commands read `
   '
   ```
 
-  Deploy with the file, then run `mise run measure -- RESULT --secrets-file FILE` with `ALERT_URL` set, and a token that can read Account Analytics. It takes about two and a half hours. Afterwards, remove the lines that start with `measure-` and deploy again. The tool has only been tried on made-up answers so far.
+  Deploy with the file, then run `mise run measure -- RESULT --secrets-file FILE` with `ALERT_URL` set, and a token that can read Account Analytics. It takes about two and a half hours.
+
+  To send from CI instead, save the Worker's address as the Actions secret `MEASURE_URL`, and only the lines that start with `measure-` as `MEASURE_SENDERS`. Start the workflow "Measure", and download its file `sent` when it ends. Then run the same command with that file as `RESULT`: it only makes the report. CI never gets the Cloudflare token.
+
+  Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The tool has only been tried on made-up answers so far.
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
 
 **Done when** an alert is sent, and its count is 1 after about ten seconds.

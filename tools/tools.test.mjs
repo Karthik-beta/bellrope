@@ -739,4 +739,7 @@ test("a wrong setting is named, and its value is never repeated", () => {
     message: "CLOUDFLARE_API_TOKEN is missing or unusable",
   });
   assert.throws(() => readSettings({}, "hidden"), { message: "The secrets file isn't JSON" });
+  const sending = { ALERT_URL: good.ALERT_URL, SENDERS: good.SENDERS };
+  assert.throws(() => readSettings(sending), /CLOUDFLARE_API_TOKEN is missing/);
+  assert.deepEqual(readSettings(sending, undefined, true).secrets, ["one", "two"], "sending needs no token");
 });
