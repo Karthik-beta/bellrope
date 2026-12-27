@@ -48,6 +48,7 @@ dependencies = [
  "bellrope-core",
  "quint-connect",
  "serde",
+ "serde_json",
  "worker",
 ]
 
