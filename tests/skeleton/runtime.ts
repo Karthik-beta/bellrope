@@ -9,6 +9,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { folder, wrangler } from "../../tools/worker.mjs";
 
 export const secret = randomBytes(24).toString("hex");
+/** Every sender's name and secret, as one text for the Worker. The first name has two secrets. */
+export const senders = ["steady", "steady", ...Array.from({ length: 20 }, (_, at) => `sender-${at}`)].map((name) => ({
+  name,
+  secret: randomBytes(24).toString("hex"),
+}));
 const store = mkdtempSync(join(tmpdir(), "bellrope-"));
 let log = "";
 let url = "";
@@ -28,13 +33,15 @@ async function freePort(): Promise<number> {
   return bound.port;
 }
 
-/** Starts the runtime. `vars` replace the ones in `wrangler.json`. */
-export async function start(vars: string[] = []): Promise<void> {
+const list = () => senders.map((sender) => `${sender.name} ${sender.secret}`).join("\n");
+
+/** Starts the runtime. `vars` replace the ones in `wrangler.json`, and `known` is the list of senders. */
+export async function start(vars: string[] = [], known = list()): Promise<void> {
   const already = log.length;
   const port = await freePort();
   url = `http://127.0.0.1:${port}`;
   const secrets = join(store, "secrets.env");
-  writeFileSync(secrets, `ALERT_SECRET=${secret}\n`);
+  writeFileSync(secrets, `ALERT_SECRET=${secret}\nSENDERS="${known}"\n`);
   const args = [
     "dev",
     "--ip",

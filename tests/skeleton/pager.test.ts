@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { address, clean, kill, output, secret, start } from "./runtime.ts";
+import { address, clean, kill, output, senders, start } from "./runtime.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
 type Message = { alert: string; round?: number; step?: number; unanswered?: boolean };
@@ -34,8 +34,13 @@ after(async () => {
   channel.close();
 });
 
-async function call(method: string, path: string, authorization = `Bearer ${secret}`): Promise<[number, State]> {
-  const reply = await fetch(`${address()}/pager/${path}`, { method, headers: { authorization } });
+let calls = 0;
+
+/** Each call comes from the next sender, so that none reaches its limit. */
+async function call(method: string, path: string, given?: string): Promise<[number, State]> {
+  const authorization = given ?? `Bearer ${senders[(calls += 1) % senders.length]?.secret ?? ""}`;
+  const body = method === "POST" ? "A made-up alert" : null;
+  const reply = await fetch(`${address()}/pager/${path}`, { method, headers: { authorization }, body });
   const text = await reply.text();
   return [reply.status, (reply.ok ? JSON.parse(text) : {}) as State];
 }
@@ -123,7 +128,7 @@ test("a wrong secret, a wrong key and an unknown alert are refused", async () =>
   assert.equal((await call("POST", "secretless", "Bearer wrong"))[0], 401);
   assert.equal((await call("GET", "secretless"))[0], 404);
   assert.equal((await call("POST", "secretless/resolve"))[0], 404);
-  assert.equal((await call("POST", "not_allowed"))[0], 404);
+  assert.equal((await call("POST", "not_allowed"))[0], 400);
   assert.equal((await call("DELETE", "busy"))[0], 405);
-  assert.ok(!output().includes(secret));
+  assert.ok(senders.every(({ secret }) => !output().includes(secret)));
 });

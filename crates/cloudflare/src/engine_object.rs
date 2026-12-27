@@ -4,8 +4,9 @@ use crate::open_alerts;
 use crate::pager::{handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
-use std::collections::BTreeMap;
 use std::time::Duration;
+use worker::js_sys::{Array, Number, Object, Reflect, JSON};
+use worker::wasm_bindgen::JsValue;
 use worker::{
     console_log, durable_object, wasm_bindgen, web_sys, AbortSignal, Date, DurableObject, Env, Error, Fetch,
     ListOptions, Method, Request, RequestInit, Response, Result, State, Storage, Stub,
@@ -20,7 +21,7 @@ const CHANNEL_TIMEOUT_MS: u32 = 10_000;
 pub fn route(path: &str) -> Option<(&str, &str)> {
     let rest = path.strip_prefix("/pager/")?;
     let (key, wish) = rest.split_once('/').unwrap_or((rest, ""));
-    crate::cloudflare::good_id(key).then_some((key, wish))
+    crate::senders::good_id(key).then_some((key, wish))
 }
 
 /// Sends a request without a body to another object.
@@ -42,19 +43,21 @@ impl Pager {
             storage: self.state.storage(),
             env: &self.env,
             key: self.state.id().name().unwrap_or_default(),
+            text: None,
         }
     }
 
-    async fn answer(&self, request: Request) -> Result<Response> {
+    async fn answer(&self, mut request: Request) -> Result<Response> {
         let path = request.path();
         let Some((_, wish)) = route(&path) else {
             return Response::error("not found", 404);
         };
-        let host = self.host();
+        let mut host = self.host();
         match (request.method(), wish) {
             (Method::Get, "") => return host.describe().await,
             (Method::Post, "") => {
                 let plan = plan(&self.env)?;
+                host.text = Some(request.text().await?);
                 let now_ms = host.now_ms();
                 handle(&host, Some(&plan), Event::Received { now_ms }).await?;
             }
@@ -131,16 +134,28 @@ fn plan(env: &Env) -> Result<Plan> {
     clippy::cast_sign_loss,
     reason = "the range is checked first"
 )]
-pub fn number(value: &wasm_bindgen::JsValue) -> Option<u64> {
+pub fn number(value: &JsValue) -> Option<u64> {
     let value = value.as_f64()?;
-    let exact = (0.0..=worker::js_sys::Number::MAX_SAFE_INTEGER).contains(&value) && value.fract() == 0.0;
+    let exact = (0.0..=Number::MAX_SAFE_INTEGER).contains(&value) && value.fract() == 0.0;
     exact.then_some(value as u64)
+}
+
+/// The other way round. A number that JavaScript can't keep exactly is an error, so nothing is saved wrongly.
+#[expect(clippy::cast_precision_loss, reason = "the range is checked")]
+fn to_store(number: u64) -> Result<JsValue> {
+    let value = number as f64;
+    if value > Number::MAX_SAFE_INTEGER {
+        return Err(Error::RustError(format!("{number} is too big to save")));
+    }
+    Ok(value.into())
 }
 
 struct CloudflareHost<'a> {
     storage: Storage,
     env: &'a Env,
     key: String,
+    /// The text of the request that is handled. Private, so it never goes into a log.
+    text: Option<String>,
 }
 
 impl CloudflareHost<'_> {
@@ -163,10 +178,7 @@ impl CloudflareHost<'_> {
             .await?;
         let mut history = Vec::new();
         for value in found.values() {
-            let numbers: Option<Vec<u64>> = worker::js_sys::Array::from(&value?)
-                .iter()
-                .map(|value| number(&value))
-                .collect();
+            let numbers: Option<Vec<u64>> = Array::from(&value?).iter().map(|value| number(&value)).collect();
             // A damaged line must not hide the rest of the alert.
             let line = numbers.and_then(|numbers| Line::read(&numbers));
             history.push(line.map_or_else(|| "null".into(), |line| line.json()));
@@ -174,8 +186,11 @@ impl CloudflareHost<'_> {
         let status = status_name(alert.status);
         let Place { round, step } = alert.place;
         let history = history.join(",");
+        // Only a damaged alert has none. As JSON, so that no text can break the answer.
+        let text = self.storage.get::<String>("text").await?;
+        let text = text.map_or(Ok("null".into()), |text| JSON::stringify(&text.into()))?;
         Response::ok(format!(
-            r#"{{"status":"{status}","round":{round},"step":{step},"history":[{history}]}}"#
+            r#"{{"status":"{status}","round":{round},"step":{step},"text":{text},"history":[{history}]}}"#
         ))
     }
 
@@ -229,12 +244,20 @@ impl Host for CloudflareHost<'_> {
         };
         let line = Line { at_ms, entry, at };
         // Fixed-width numbers, so that storage order is the order of the history.
-        let changes = BTreeMap::from([
+        let changes = Object::new();
+        for (name, numbers) in [
             ("alert".to_owned(), saved.write()),
             (format!("line:{lines:020}"), line.write()),
-        ]);
-        // One call, so both are stored or neither is.
-        self.storage.put_multiple(changes).await?;
+        ] {
+            let numbers = numbers.into_iter().map(to_store).collect::<Result<Array>>()?;
+            Reflect::set(&changes, &name.into(), &numbers)?;
+        }
+        // Only a request brings a text. A round that comes back by itself keeps the one it had.
+        if let (Entry::Opened, Some(text)) = (entry, &self.text) {
+            Reflect::set(&changes, &"text".into(), &text.into())?;
+        }
+        // One call, so all of it is stored or nothing is (SEND-5).
+        self.storage.put_multiple_raw(changes).await?;
         if cfg!(feature = "test-faults") && self.key.starts_with("damaged-") && saved.alert.sent {
             self.storage.put("alert", [0]).await?;
         }
@@ -257,7 +280,7 @@ impl Host for CloudflareHost<'_> {
             .await?;
         let mut timers = Vec::new();
         for entry in found.entries() {
-            let entry = worker::js_sys::Array::from(&entry?);
+            let entry = Array::from(&entry?);
             let key = entry.get(0).as_string().unwrap_or_default();
             // A timer that can't be read is an error, because skipping it would lose its alert without a word.
             let unreadable = || Error::RustError(format!("unreadable timer {key}"));

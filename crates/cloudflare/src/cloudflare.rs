@@ -1,7 +1,8 @@
-//! The Worker: one endpoint protected by a secret, and one Durable Object shared by all alerts.
+//! The Worker's entry, and the example: one endpoint protected by a secret, and one Durable Object shared by all its alerts.
 
-use crate::engine_object;
 use crate::journey::{fire_timers, handle, Due, Host};
+use crate::sender_object;
+use crate::senders::{good_id, same_secret};
 use bellrope_core::{Alert, Entry, Event, TIMER_MS};
 use std::time::Duration;
 use worker::{
@@ -13,29 +14,16 @@ fn alert_id(path: &str) -> Option<&str> {
     path.strip_prefix("/alerts/").filter(|id| good_id(id))
 }
 
-pub fn good_id(id: &str) -> bool {
-    (1..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
-
-/// Compares every byte, so the time taken does not show how much of the secret matched.
-fn same_secret(left: &str, right: &str) -> bool {
-    left.len() == right.len() && left.bytes().zip(right.bytes()).fold(0, |all, (x, y)| all | (x ^ y)) == 0
-}
-
 #[event(fetch)]
 async fn fetch(request: Request, env: Env, _context: Context) -> Result<Response> {
+    let path = request.path();
+    if path.starts_with("/pager/") {
+        return sender_object::receive(request, &env).await;
+    }
     let secret = env.secret("ALERT_SECRET")?.to_string();
     let given = request.headers().get("Authorization")?.unwrap_or_default();
     if secret.is_empty() || !same_secret(&given, &format!("Bearer {secret}")) {
         return Response::error("unauthorized", 401);
-    }
-    let path = request.path();
-    if let Some((key, _)) = engine_object::route(&path) {
-        return env
-            .durable_object("PAGER")?
-            .get_by_name(key)?
-            .fetch_with_request(request)
-            .await;
     }
     if alert_id(&path).is_none() {
         return Response::error("not found", 404);
