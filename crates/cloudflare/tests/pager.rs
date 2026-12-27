@@ -2,10 +2,8 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{handle, report, retry_at, wake, KEEP_MS, RETRY_MS};
+use bellrope_cloudflare::pager::{alarm_at, handle, report, retry_at, wake, KEEP_MS, RETRY_MS};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
-use bellrope_cloudflare::pager::{alarm_at, handle, report, wake};
-use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status};
 use pocket::{now, Crash, Pocket};
 
 fn plan(waits_ms: &[u64], return_after_ms: Option<u64>) -> Plan {
@@ -449,6 +447,8 @@ fn after_a_failed_run_a_timer_that_is_due_sooner_still_fires_in_time() {
     host.changes_left.set(None);
     now(wake(&host)).unwrap();
     assert_eq!(now(retry_at(&host)), 10 + RETRY_MS, "nothing is due sooner");
+}
+
 #[test]
 fn an_alarm_is_never_set_to_the_time_that_is_running() {
     let now_ms = 100_000;
