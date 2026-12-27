@@ -23,8 +23,9 @@ import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
 test("a change runs only the groups it can affect", () => {
-  assert.deepEqual(groupsFor(["docs/status.md"]), ["lint"]);
+  assert.deepEqual(groupsFor(["docs/status.md"]), ["documents"]);
   assert.deepEqual(groupsFor(["crates/core/src/lib.rs"]), [
+    "documents",
     "lint",
     "rust",
     "supply",
@@ -90,6 +91,10 @@ test("version ranges are found", () => {
     1,
   );
   assert.equal(looseImages("Dockerfile", "FROM debian:trixie-slim\n").length, 1);
+  const pinned = `FROM debian@sha256:${"a".repeat(64)} AS small\n`;
+  assert.deepEqual(looseImages("Dockerfile", `${pinned}FROM small\n`), []);
+  assert.equal(looseImages("Dockerfile", `${pinned}FROM other\n`).length, 1);
+  assert.equal(looseImages("Dockerfile", `FROM small\n${pinned}`).length, 1);
 });
 
 test("a lockfile change needs a manifest change", () => {

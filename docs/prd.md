@@ -551,6 +551,9 @@ If step 9 uncovers a new must-have, repeat from step 4 for that finding only. Th
 | F-13 | A change to documents took 3 to 6 minutes in CI, and the limit is 2. The first failing unit test showed after 7 minutes, and the limit is 5 (CHK-7). Each job builds the container first | Change | Faster answers | Medium: build the container once for each run | Waiting, not wrong results | Good to have | Approved as the first task after Phase 0. The limit stays, and is missed until then |
 | F-14 | The quick local check took 48 to 70 seconds on this laptop when scripts changed (CHK-1) | Change | Faster work | Small | Checks get skipped | Good to have | Approved, together with F-13 |
 | F-15 | No broken example showed that Verus’s own check for shortcuts works | Add | A lost flag is noticed | One example | A cheated proof passes | Must have | Approved, built in its own pull request |
+| F-16 | One timer that can’t be read holds up every alert, with a log entry every ten seconds. No version writes such a timer today | Change | A bad record harms one alert at most | Small | Phase 1 copies the fault | Good to have | Postponed to Phase 1, as a requirement of the engine |
+| F-17 | After a storage error, an alert that is due sooner can wait up to ten seconds longer | Change | Alerts stay on time | Small | A short delay | Good to have | Postponed to Phase 1 |
+| F-18 | A failure’s log entry can be invalid JSON, or name the wrong event | Change | Failures can be searched | Small | A failure is harder to find | Good to have | Postponed to Phase 1 |
 
 The review looked at commit `e63d41d` on 27 December 2026. Karthik delegated the decisions to the agent on the same day, and can change any of them.
 

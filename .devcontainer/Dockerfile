@@ -1,5 +1,5 @@
 # A plain Debian image with only mise and Git, so building it also proves `mise run setup` (TOOL-2).
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
 
 ENV MISE_VERSION=2026.12.19 \
     MISE_SHA256=7fee46c8757c9f54917b913f79658f9861b0f9fe02034c415277c94a6958fcf9 \
@@ -16,5 +16,14 @@ RUN apt-get update -qq \
 
 WORKDIR /workspace
 COPY mise.toml mise.lock ./
+
+# What the checks of documents need, so that they start quickly (CHK-7). The last stage doesn't build on it,
+# because setup.sh has to show that it installs everything itself. Node.js needs libatomic.
+FROM base AS small
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends libatomic1 \
+ && mise install --locked node aqua:crate-ci/typos
+
+FROM base
 COPY tools/setup.sh tools/
 RUN mise run setup
