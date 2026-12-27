@@ -2,7 +2,7 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Next:** [what the engine promises](engine.md) is approved, and its model is checked. [The first version's requirements](first-version.md) are approved too. The core is built next.
+**Next:** [what the engine promises](engine.md) is approved, and its model is checked. [The first version's requirements](first-version.md) are approved too. [The core](../crates/core/src/engine.rs) is proven and follows the model. The adapter for Cloudflare is built next.
 
 ## Waiting for the maintainer
 

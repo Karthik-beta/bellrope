@@ -28,7 +28,7 @@ export const PROTECTED = [
   "_typos.toml",
 ];
 const TESTS = /^(crates\/[^/]+\/(tests|src)|tests|tools)\/.*\.(rs|ts|mjs)$/;
-const CONTRACTS = "crates/core/src/lib.rs";
+const CONTRACTS = /^crates\/core\/src\/.*\.rs$/;
 
 /** Ignores upper and lower case, because Windows and macOS open the same file either way.
  * @param {string[]} changed */
@@ -84,9 +84,9 @@ function contracts(text) {
   return new Map(
     [
       ...proven.matchAll(
-        /^(?:pub )?((?:open |closed )?(?:spec |proof )?)fn (\w+)([\s\S]*?)(^\{[\s\S]*?^\}|\{[^\n]*\}$)/gm,
+        /^( *)(?:pub )?((?:open |closed )?(?:spec |proof )?)fn (\w+)([\s\S]*?)(^\1\{[\s\S]*?^\1\}|\{[^\n]*\}$)/gm,
       ),
-    ].map(([, kind = "", name = "", promise = "", body = ""]) => [
+    ].map(([, , kind = "", name = "", promise = "", body = ""]) => [
       name,
       `${promise}${kind.includes("spec") ? body : ""}`.replace(/\/\/.*$/gm, "").replace(/\s+/g, " "),
     ]),
@@ -128,8 +128,9 @@ const before = (file) => {
 if (isMain(import.meta.url)) {
   const changed = changedFiles();
   const paths = protectedIn(changed);
-  const contractsNow = existsSync(join(root, CONTRACTS)) ? read(CONTRACTS) : "";
-  const functions = changed.includes(CONTRACTS) ? changedContracts(before(CONTRACTS), contractsNow) : [];
+  const functions = changed
+    .filter((file) => CONTRACTS.test(file))
+    .flatMap((file) => changedContracts(before(file), existsSync(join(root, file)) ? read(file) : ""));
   if (process.argv[2] === "list") {
     console.log(
       `Protected paths changed: ${paths.join(", ") || "none"}\nContracts changed: ${functions.map((name) => `\`${name}\``).join(", ") || "none"}`,

@@ -21,6 +21,8 @@
 
 extern crate alloc;
 
+pub mod engine;
+
 use alloc::vec::Vec;
 use vstd::prelude::*;
 

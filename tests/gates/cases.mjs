@@ -441,8 +441,8 @@ export const CASES = [
     rule: "PRF-6 wrong engine model",
     check: "model",
     file: "spec/engine.qnt",
-    find: "place == here(alert)) {\n      // A step",
-    put: "place._1 == alert.round) {\n      // A step",
+    find: "place == here(alert)) change(advanced(alert), Set(place), sending, after",
+    put: "place._1 == alert.round) change(advanced(alert), Set(place), sending, after",
     expect: /violation|FAILED|failed/,
   },
   {
