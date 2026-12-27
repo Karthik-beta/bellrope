@@ -1,7 +1,7 @@
 {
   "$comment": "Every limit the checks enforce (DOC-5). Lowering or raising one is a protected change.",
   "proof": {
-    "minimumVerified": 69,
+    "minimumVerified": 70,
     "solverUnitsPerFunction": 200000,
     "solverSeconds": 10
   },

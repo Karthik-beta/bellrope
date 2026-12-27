@@ -425,8 +425,8 @@ export const CASES = [
     rule: "PRF-5 lost proof",
     check: "proof",
     file: "budgets.json",
-    find: '"minimumVerified": 69',
-    put: '"minimumVerified": 70',
+    find: '"minimumVerified": 70',
+    put: '"minimumVerified": 71',
     expect: /fewer than/,
   },
   {
