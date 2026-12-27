@@ -3,6 +3,7 @@
 use crate::journey::{fire_timers, handle, Due, Host};
 use crate::sender_object;
 use crate::senders::{good_id, same_secret};
+use crate::telegram_object;
 use bellrope_core::{Alert, Entry, Event, TIMER_MS};
 use std::time::Duration;
 use worker::{
@@ -19,6 +20,11 @@ async fn fetch(request: Request, env: Env, _context: Context) -> Result<Response
     let path = request.path();
     if path.starts_with("/pager/") {
         return sender_object::receive(request, &env).await;
+    }
+    match path.as_str() {
+        "/telegram" => return telegram_object::receive(request, &env).await,
+        "/invite" => return telegram_object::new_code(request, &env).await,
+        _ => {}
     }
     let secret = env.secret("ALERT_SECRET")?.to_string();
     let given = request.headers().get("Authorization")?.unwrap_or_default();

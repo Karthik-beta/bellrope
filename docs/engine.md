@@ -2,7 +2,7 @@
 
 **Status:** Approved by the maintainer on 27 December 2026, with every recommended choice.
 
-The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written, the core is proven, and it runs in Cloudflare's local runtime with a pretend channel. It isn't deployed yet.
+The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written, the core is proven, and it runs in Cloudflare's local runtime with a pretend Telegram. It isn't deployed yet, and no real message was sent.
 
 ## The life of an alert
 
@@ -32,6 +32,19 @@ A refused request saves nothing (SEND-5):
 | 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
 
 A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. The numbers are estimates until milestone 13. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
+
+## What a person gets
+
+Each step sends one Telegram message to one person: the alert's text, its key, and buttons to acknowledge or resolve it (TEL-1).
+
+- **Connecting comes first.** Only the owner can make a code for a name in the plan: `POST /invite`, with `Authorization: Bearer OWNER_SECRET` and the name as the body. The person sends the code to the bot within 15 minutes, and gets a test message (TEL-6). A wrong code gets no reply.
+- **Someone who hasn't connected counts as a refusal.** The next person is contacted at once, and the log says which step it was, without the name.
+- **A button counts only for people in the plan, and only in its own round** (TEL-2, TEL-3). Anyone else reads that nothing changed.
+- **After an answer, the earlier messages of the round show who it was** (TEL-5). Each is changed once. If Telegram refuses, that message keeps its buttons, and the answer still counts.
+- **An open alert keeps the people it started with,** also after a new plan is deployed (PLAN-2). How to reach them is looked up each time.
+- **The last message goes to everyone in the plan** (PLAN-5). It is saved who has it, so a second try reaches only the others. A stop between the two can still repeat it for one person.
+
+Cloudflare's free plan allows 50 requests in one run. A run sends or changes at most 40 messages and needs two more requests, for the chat numbers and for the list of open alerts. What is left goes out in the next run, which starts at once. The last message gets a run of its own.
 
 ## Promises
 

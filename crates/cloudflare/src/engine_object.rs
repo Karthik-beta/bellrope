@@ -1,21 +1,22 @@
-//! One engine alert in its own Durable Object, with its storage, its alarm and its channel.
+//! One engine alert in its own Durable Object, with its storage, its alarm and its messages.
 
 use crate::log;
 use crate::open_alerts;
 use crate::pager::{alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS};
-use crate::plan_file;
-use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
+use crate::plan_file::{self, name_at, PlanFile};
+use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
+use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
+use crate::telegram_object::{self, stored, tell};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use worker::js_sys::{Array, Number, Object, Reflect, JSON};
 use worker::wasm_bindgen::JsValue;
 use worker::{
-    console_log, durable_object, wasm_bindgen, web_sys, AbortSignal, Date, DurableObject, Env, Error, Fetch,
-    ListOptions, Method, Request, RequestInit, Response, Result, State, Storage, Stub,
+    console_log, durable_object, wasm_bindgen, Date, DurableObject, Env, Error, ListOptions, Method, Request,
+    RequestInit, Response, Result, State, Storage, Stub,
 };
-
-/// No answer from the channel within this time counts as a refusal (TEL-4).
-const CHANNEL_TIMEOUT_MS: u32 = 10_000;
 
 /// The alert's key and what to do, from `/pager/KEY`, `/pager/KEY/resolve` or `/pager/KEY/wake`.
 pub fn route(path: &str) -> Option<(&str, &str)> {
@@ -26,7 +27,14 @@ pub fn route(path: &str) -> Option<(&str, &str)> {
 
 /// Sends a request without a body to another object.
 pub async fn post(object: &Stub, path: &str) -> Result<Response> {
-    let request = Request::new(&format!("https://object{path}"), Method::Post)?;
+    post_text(object, path, "").await
+}
+
+/// Sends a text to another object.
+pub async fn post_text(object: &Stub, path: &str, text: &str) -> Result<Response> {
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_body(Some(text.into()));
+    let request = Request::new_with_init(&format!("https://object{path}"), &init)?;
     object.fetch_with_request(request).await
 }
 
@@ -43,12 +51,22 @@ impl Pager {
             storage: self.state.storage(),
             env: &self.env,
             key: self.state.id().name().unwrap_or_default(),
-            text: None,
+            object_id: self.state.id().to_string(),
+            opening: None,
+            who: "the sender".into(),
+            chats: OnceCell::new(),
         }
     }
 
     async fn answer(&self, mut request: Request) -> Result<Response> {
         let path = request.path();
+        // Whoever has only the object's ID, from a button, asks for the key first.
+        if path == "/key" {
+            return match self.state.storage().get::<String>("key").await? {
+                Some(key) => Response::ok(key),
+                None => Response::error("not found", 404),
+            };
+        }
         let Some((_, wish)) = route(&path) else {
             return Response::error("not found", 404);
         };
@@ -56,9 +74,12 @@ impl Pager {
         match (request.method(), wish) {
             (Method::Get, "") => return host.describe().await,
             (Method::Post, "") => {
-                host.text = Some(request.text().await?);
+                let text = request.text().await?;
                 let plan = match plan(&self.env) {
-                    Ok(plan) => Some(plan),
+                    Ok(PlanFile { plan, names }) => {
+                        host.opening = Some((text, names));
+                        Some(plan)
+                    }
                     // An open alert goes on with the plan it started with (PLAN-2), so its key still joins it (SEND-2).
                     Err(_) if matches!(host.load().await?, Some((alert, _)) if alert.status == Status::Open) => None,
                     Err(error) => {
@@ -77,6 +98,7 @@ impl Pager {
                     handle(&host, None, Event::Answered { round, answer, now_ms }).await?;
                 }
             }
+            (Method::Post, "press") => return host.press(&request.text().await?).await,
             // The check each minute found this alert late. This doesn't rely on the alarm, which may be what failed.
             (Method::Post, "wake") => {
                 if let Some(due_ms) = wake(&host).await? {
@@ -85,7 +107,7 @@ impl Pager {
                 }
                 return Response::ok("");
             }
-            (_, "" | "resolve" | "wake") => return Response::error("method not allowed", 405),
+            (_, "" | "resolve" | "press" | "wake") => return Response::error("method not allowed", 405),
             _ => return Response::error("not found", 404),
         }
         // Before the answer, so that nothing is accepted that only one mechanism knows (KEEP-2).
@@ -128,13 +150,12 @@ impl DurableObject for Pager {
 }
 
 /// The plan that was deployed with this version. The error lists every problem, without any names (PLAN-1).
-fn plan(env: &Env) -> std::result::Result<Plan, String> {
+fn plan(env: &Env) -> std::result::Result<PlanFile, String> {
     let text = env.var("PLAN").map_err(|error| error.to_string())?.to_string();
-    let file = plan_file::read(&text).map_err(|problems| {
+    plan_file::read(&text).map_err(|problems| {
         let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
         problems.join("; ")
-    })?;
-    Ok(file.plan)
+    })
 }
 
 /// A stored number, if it is a whole one that JavaScript keeps exactly.
@@ -163,8 +184,12 @@ struct CloudflareHost<'a> {
     storage: Storage,
     env: &'a Env,
     key: String,
-    /// The text of the request that is handled. Private, so it never goes into a log.
-    text: Option<String>,
+    object_id: String,
+    /// The text of the request that is handled, and who the current plan contacts. Private, so neither goes into a log.
+    opening: Option<(String, Vec<String>)>,
+    /// Who answers in this request, as the earlier messages will show it.
+    who: String,
+    chats: OnceCell<BTreeMap<String, i64>>,
 }
 
 impl CloudflareHost<'_> {
@@ -203,22 +228,161 @@ impl CloudflareHost<'_> {
         ))
     }
 
-    /// Gives the channel a message, and says whether it took it.
-    async fn send(&self, message: String) -> Result<bool> {
-        let url = self.env.var("CHANNEL_URL")?.to_string();
-        let mut init = RequestInit::new();
-        init.with_method(Method::Post).with_body(Some(message.into()));
-        let request = Request::new_with_init(&url, &init)?;
-        let timeout = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(CHANNEL_TIMEOUT_MS));
-        let reply = Fetch::Request(request).send_with_signal(&timeout).await?;
-        Ok((200..300).contains(&reply.status_code()))
+    /// The chat numbers of everyone in the alert's plan who has connected. Asked once in each run.
+    async fn chats(&self, names: &[String]) -> Result<&BTreeMap<String, i64>> {
+        if self.chats.get().is_none() {
+            let found = telegram_object::chats(self.env, names).await?;
+            // Nothing else can have set it to something different.
+            let _ = self.chats.set(found);
+        }
+        Ok(self.chats.get_or_init(BTreeMap::new))
     }
 
-    async fn try_to_send(&self, message: String) -> bool {
-        self.send(message).await.unwrap_or_else(|error| {
-            self.log("not sent", &error.to_string());
-            false
-        })
+    async fn names(&self) -> Result<Vec<String>> {
+        Ok(stored(&self.storage, "names").await?.unwrap_or_default())
+    }
+
+    async fn text(&self) -> Result<String> {
+        Ok(self.storage.get("text").await?.unwrap_or_default())
+    }
+
+    /// Sends the message of a step, and saves where it went. `None` means that it was refused.
+    async fn contact_step(&self, place: Place) -> Result<Option<()>> {
+        let names = self.names().await?;
+        let chats = self.chats(&names).await?;
+        let Some(&chat) = name_at(&names, place.step).and_then(|name| chats.get(name)) else {
+            // Without the name, because it is private. The plan says who the step is for (TEL-6).
+            self.log("not connected", &format!("step {}", place.step));
+            return Ok(None);
+        };
+        let call = telegram::alert(
+            chat,
+            &self.key,
+            &self.text().await?,
+            self.button(place, Answer::Resolve)?,
+        );
+        let Some(answer) = tell(self.env, &self.key, call).await else {
+            return Ok(None);
+        };
+        let Some(message_id) = taken(200, &answer) else {
+            self.log("not sent", "the answer isn't clear");
+            return Ok(None);
+        };
+        let message = [chat, message_id, place.step.into()];
+        if self.storage.put(&message_key(place), message).await.is_err() {
+            // It was sent, and trying again would send it twice. It only won't show who answered.
+            self.log("message not saved", "");
+        }
+        Ok(Some(()))
+    }
+
+    /// Sends the last message to everyone who hasn't taken it, and says whether all of them have it now (PLAN-5).
+    async fn tell_everyone(&self) -> Result<bool> {
+        let names = self.names().await?;
+        let chats = self.chats(&names).await?;
+        let mut told: Vec<String> = stored(&self.storage, "told").await?.unwrap_or_default();
+        let text = self.text().await?;
+        for name in names.iter().collect::<BTreeSet<_>>() {
+            let Some(&chat) = chats.get(name).filter(|_| !told.contains(name)) else {
+                continue;
+            };
+            let call = telegram::unanswered(chat, &self.key, &text);
+            let answer = tell(self.env, &self.key, call).await;
+            if answer.is_some_and(|answer| taken(200, &answer).is_some()) {
+                told.push(name.clone());
+                // After each one, so that a stop doesn't repeat it for those who have it.
+                self.storage.put("told", serde_json::to_string(&told)?).await?;
+            }
+        }
+        let missing = names.iter().filter(|name| !chats.contains_key(*name)).count();
+        if missing > 0 {
+            self.log("not connected", "someone in the plan can't get the last message");
+        }
+        Ok(names.iter().all(|name| told.contains(name)))
+    }
+
+    /// Changes the next earlier messages, and returns how many it tried.
+    ///
+    /// shortcut: each one is tried once, so a message that Telegram refuses to change keeps its buttons, and they
+    /// say that the alert is over. Try again if that confuses people.
+    async fn show_answers(&self, most: u32) -> Result<u32> {
+        let Some((who, data)) = stored::<(String, String)>(&self.storage, "answer").await? else {
+            return Ok(0);
+        };
+        // The answer that counted, and the step whose message comes next.
+        let next = Button::read(&data).ok_or_else(|| Error::RustError("the saved answer can't be read".into()))?;
+        let round = next.place.round;
+        let (prefix, start) = (message_prefix(round), message_key(next.place));
+        let options = ListOptions::new().prefix(&prefix).start(&start).limit(most as usize);
+        let found = self.storage.list_with_options(options).await?;
+        let mut messages = Vec::new();
+        for value in found.values() {
+            let numbers: Vec<_> = Array::from(&value?).iter().filter_map(|value| number(&value)).collect();
+            if let [chat, message_id, step] = numbers[..] {
+                let place = Place {
+                    round,
+                    step: u32::try_from(step).unwrap_or_default(),
+                };
+                messages.push((
+                    chat.cast_signed(),
+                    message_id.cast_signed(),
+                    self.button(place, next.answer)?,
+                ));
+            }
+        }
+        // Before they are sent, so that a second answer that comes meanwhile starts from the first message again.
+        match messages.last() {
+            Some((.., last)) if found.size() == most => {
+                let step = last.place.step.saturating_add(1);
+                let next = self.button(Place { round, step }, next.answer)?;
+                let answer = serde_json::to_string(&(&who, next.write()))?;
+                self.storage.put("answer", answer).await?;
+            }
+            _ => {
+                self.storage.delete("answer").await?;
+            }
+        }
+        let text = self.text().await?;
+        for (chat, message_id, button) in messages {
+            let call = telegram::answered(chat, message_id, &self.key, &text, &who, button);
+            tell(self.env, &self.key, call).await;
+        }
+        Ok(found.size())
+    }
+
+    /// Handles a button that someone pressed (TEL-2, TEL-3). `body` is what Telegram sent.
+    async fn press(&mut self, body: &str) -> Result<Response> {
+        let Some(Update::Press {
+            query,
+            person,
+            button: Some(button),
+        }) = read_update(body)
+        else {
+            return Response::error("not a button", 400);
+        };
+        let names = self.names().await?;
+        // First, because another event can change the alert while this waits.
+        let chats = self.chats(&names).await?.clone();
+        let saved = self.load().await?;
+        let saved = saved.as_ref().map(|(alert, plan)| (*alert, plan));
+        let people: Vec<_> = chats.values().copied().collect();
+        let outcome = telegram::press(saved, &people, person, button);
+        if let Outcome::Counts(answer) = outcome {
+            let who = chats.into_iter().find(|(_, chat)| *chat == person);
+            self.who = who.map_or_default(|(name, _)| name);
+            let now_ms = self.now_ms();
+            let round = button.place.round;
+            handle(self, None, Event::Answered { round, answer, now_ms }).await?;
+            report(self).await?;
+        }
+        // The answer is saved, so nothing that goes wrong here may undo it.
+        tell(self.env, &self.key, telegram::reply(&query, outcome)).await;
+        Response::ok("")
+    }
+
+    fn button(&self, place: Place, answer: Answer) -> Result<Button> {
+        let unreadable = || Error::RustError("the object's ID isn't 64 hexadecimal digits".into());
+        Button::new(&self.object_id, place, answer).ok_or_else(unreadable)
     }
 
     fn log(&self, step: &str, error: &str) {
@@ -264,9 +428,29 @@ impl Host for CloudflareHost<'_> {
             let numbers = numbers.into_iter().map(to_store).collect::<Result<Array>>()?;
             Reflect::set(&changes, &name.into(), &numbers)?;
         }
-        // Only a request brings a text. A round that comes back by itself keeps the one it had.
-        if let (Entry::Opened, Some(text)) = (entry, &self.text) {
-            Reflect::set(&changes, &"text".into(), &text.into())?;
+        let keep = |name: &str, text: &str| Reflect::set(&changes, &name.into(), &text.into());
+        match (entry, &self.opening) {
+            // Only a request brings a text and a plan. A round that comes back by itself keeps those it had (PLAN-2).
+            (Entry::Opened, Some((text, names))) => {
+                keep("key", &self.key)?;
+                keep("text", text)?;
+                keep("names", &serde_json::to_string(names)?)?;
+            }
+            (Entry::Acknowledged | Entry::Resolved, _) => {
+                let answer = if entry == Entry::Resolved {
+                    Answer::Resolve
+                } else {
+                    Answer::Acknowledge
+                };
+                let first = Place { step: 0, ..alert.place };
+                let shown = (&self.who, self.button(first, answer)?.write());
+                keep("answer", &serde_json::to_string(&shown)?)?;
+            }
+            _ => {}
+        }
+        if ended {
+            // Nobody has the last message of this round yet.
+            keep("told", "[]")?;
         }
         // One call, so all of it is stored or nothing is (SEND-5).
         self.storage.put_multiple_raw(changes).await?;
@@ -331,9 +515,20 @@ impl Host for CloudflareHost<'_> {
     }
 
     async fn contact(&self, place: Place) -> bool {
-        let (key, Place { round, step }) = (&self.key, place);
-        self.try_to_send(format!(r#"{{"alert":"{key}","round":{round},"step":{step}}}"#))
+        self.contact_step(place)
             .await
+            .unwrap_or_else(|error| {
+                self.log("not sent", &error.to_string());
+                None
+            })
+            .is_some()
+    }
+
+    async fn show_answer(&self, most: u32) -> u32 {
+        self.show_answers(most).await.unwrap_or_else(|error| {
+            self.log("answer not shown", &error.to_string());
+            0
+        })
     }
 
     async fn last_message_until(&self) -> Result<Option<u64>> {
@@ -341,9 +536,10 @@ impl Host for CloudflareHost<'_> {
     }
 
     async fn send_last_message(&self) -> bool {
-        let key = &self.key;
-        self.try_to_send(format!(r#"{{"alert":"{key}","unanswered":true}}"#))
-            .await
+        self.tell_everyone().await.unwrap_or_else(|error| {
+            self.log("last message not sent", &error.to_string());
+            false
+        })
     }
 
     async fn last_message_done(&self) -> Result<()> {

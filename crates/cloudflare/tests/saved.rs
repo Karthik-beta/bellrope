@@ -1,6 +1,6 @@
 //! What is saved can be read again, and damage is noticed instead of guessed at (ENG-11, KEEP-3).
 
-use bellrope_cloudflare::saved::{read_timer_key, status_name, timer_key, Line, Saved};
+use bellrope_cloudflare::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 
 const PLACE: Place = Place { round: 7, step: 2 };
@@ -148,4 +148,12 @@ fn a_timer_key_names_its_timer() {
     for key in ["timer:other:7", "timer:step:7", "timer:return:x", "step:7:2"] {
         assert_eq!(read_timer_key(key), None, "{key}");
     }
+}
+
+/// Never change these names. Messages that were already sent are stored like this.
+#[test]
+fn messages_are_stored_in_the_order_of_their_steps() {
+    let keys = [2, 10, 100].map(|step| message_key(Place { round: 7, step }));
+    assert_eq!(keys[0], "message:00000000000000000007:0000000002");
+    assert!(keys.is_sorted() && keys.iter().all(|key| key.starts_with(&message_prefix(7))));
 }

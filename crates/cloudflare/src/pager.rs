@@ -8,7 +8,11 @@ use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, St
 /// How long the last message is tried before it is given up.
 pub const LAST_MESSAGE_FOR_MS: u64 = 60 * 60_000;
 /// The time between two tries. Each one costs stored rows, so it isn't shorter.
-pub const LAST_MESSAGE_EVERY_MS: u64 = 5 * 60_000;
+pub const LAST_MESSAGE_EVERY_MS: u64 = if cfg!(feature = "test-faults") {
+    2_000
+} else {
+    5 * 60_000
+};
 /// How long an alert is kept after it ended (KEEP-4).
 pub const KEEP_MS: u64 = 30 * 24 * 60 * 60_000;
 /// How long to wait before a run that failed is repeated.
@@ -30,6 +34,9 @@ pub fn alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
         _ => Some(at_ms.max(soonest)),
     }
 }
+
+/// The most messages in one run. Cloudflare's free plan allows 50 requests in each, and a few are needed for the rest.
+pub const MOST_MESSAGES: u32 = 40;
 
 /// Everything the engine needs from the outside, for one alert.
 ///
@@ -59,9 +66,13 @@ pub trait Host {
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
     /// Sends the message of a step, and says whether the channel took it.
     async fn contact(&self, place: Place) -> bool;
+    /// Changes earlier messages to show who answered, `most` of them in one call (TEL-5). Returns how many it tried.
+    /// It never fails, because the answer is saved already and nothing may depend on this.
+    async fn show_answer(&self, most: u32) -> u32;
     /// Until when the last message to everyone is tried. `None` means that it isn't due.
     async fn last_message_until(&self) -> Result<Option<u64>, Self::Error>;
-    /// Sends the last message to everyone, and says whether the channel took it.
+    /// Sends the last message to everyone who hasn't taken it yet, at most [`MOST_MESSAGES`] people. Says whether
+    /// everyone has it now.
     async fn send_last_message(&self) -> bool;
     /// Notes that the last message was sent or given up.
     async fn last_message_done(&self) -> Result<(), Self::Error>;
@@ -108,7 +119,13 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
                 host.wake_by(wake_ms).await?;
                 host.set_timer(timer, due_ms).await?;
             }
-            Action::Save { alert, entry, at } => host.save(alert, plan, entry, at).await?,
+            Action::Save { alert, entry, at } => {
+                if matches!(entry, Entry::Acknowledged | Entry::Resolved) {
+                    // The earlier messages are changed by the next wake, so that whoever answered doesn't wait for it.
+                    host.wake_by(host.now_ms()).await?;
+                }
+                host.save(alert, plan, entry, at).await?;
+            }
             Action::RemoveTimer(timer) => host.remove_timer(timer).await?,
             // Asked for by the timer above, and sent by `wake`.
             Action::Contact(_) => {}
@@ -132,15 +149,19 @@ fn unused(round: u64) -> Alert {
 }
 
 /// Fires the timers that are due, sends what is still to be sent, and returns when to wake again. An alert
-/// that ended long enough ago is deleted.
+/// that ended long enough ago is deleted. A run that may send nothing more asks for another one at once.
 ///
 /// # Errors
 ///
 /// Returns the host's error. Nothing is lost, and the whole run can be repeated.
 pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    let mut left = MOST_MESSAGES;
     loop {
         // First, because a run that comes late would otherwise time out a step whose message never went out.
-        send(host).await?;
+        left = send(host, left).await?;
+        if left == 0 {
+            break;
+        }
         // One at a time, because handling a timer can move the others.
         let now_ms = host.now_ms();
         let earliest = host.timers().await?.into_iter().min_by_key(|(due_ms, _)| *due_ms);
@@ -149,10 +170,22 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         };
         handle(host, None, Event::Fired { timer, now_ms }).await?;
     }
+    if left > 0 {
+        left = left.saturating_sub(host.show_answer(left).await);
+    }
+    let mut again = left == 0;
     if let Some(until_ms) = host.last_message_until().await? {
-        if host.send_last_message().await || host.now_ms() >= until_ms {
+        // It can go to as many people as one run can reach, so it gets a run of its own.
+        if left < MOST_MESSAGES {
+            again = true;
+        } else if host.send_last_message().await || host.now_ms() >= until_ms {
             host.last_message_done().await?;
         }
+    }
+    if again {
+        let now_ms = host.now_ms();
+        host.list_open(Some(now_ms)).await?;
+        return Ok(Some(now_ms));
     }
     let next = report(host).await?;
     if next.is_some() {
@@ -220,10 +253,15 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     Ok(next)
 }
 
-/// Sends the message of the current step, if it is still to be sent.
-async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
+/// Sends the message of the current step, if it is still to be sent. `left` is how many this run may send, and the
+/// result is how many it may send after this.
+async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
     // A refused message leads to the next step at once, until the plan repeats (ENG-6). So this can send several.
-    while let Some(place) = unsent(host).await? {
+    while left > 0 {
+        let Some(place) = unsent(host).await? else {
+            break;
+        };
+        left -= 1;
         let event = if host.contact(place).await {
             Event::Taken(place)
         } else {
@@ -232,7 +270,7 @@ async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
         };
         handle(host, None, event).await?;
     }
-    Ok(())
+    Ok(left)
 }
 
 /// The step whose message the channel hasn't taken yet.

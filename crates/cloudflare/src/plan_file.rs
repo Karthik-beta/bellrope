@@ -30,8 +30,24 @@ impl PlanFile {
     #[must_use]
     pub fn name(&self, step: u32) -> &str {
         // `read` never returns a plan without steps.
-        &self.names[step as usize % self.names.len()]
+        name_at(&self.names, step).unwrap_or_default()
     }
+}
+
+/// Who a step contacts, when `names` are the steps of one run. `None` means that there are no names.
+#[must_use]
+pub fn name_at(names: &[String], step: u32) -> Option<&str> {
+    let at = (step as usize).checked_rem(names.len())?;
+    names.get(at).map(String::as_str)
+}
+
+/// Whether a plan can have this name.
+#[must_use]
+pub fn good_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
 /// What is wrong with a file, and where. The names in it are private, so this never repeats its text.
@@ -70,10 +86,7 @@ pub fn read(text: &str) -> Result<PlanFile, Vec<Problem>> {
         match words[..] {
             [] => {}
             ["step", name, wait] => {
-                if !name
-                    .bytes()
-                    .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-                {
+                if !good_name(name) {
                     wrong("a name has only lower-case letters, digits and hyphens");
                 }
                 waits_ms.push(read_wait(wait).unwrap_or_else(|reason| {

@@ -60,6 +60,8 @@ if (isMain(import.meta.url)) {
     "crates/cloudflare/src/saved.rs",
     "--file",
     "crates/cloudflare/src/senders.rs",
+    "--file",
+    "crates/cloudflare/src/telegram.rs",
     "--colors",
     "never",
     ...(only ? ["--re", only] : []),

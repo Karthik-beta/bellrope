@@ -1,30 +1,18 @@
-// The engine from end to end, in Cloudflare's own runtime on this machine, with a pretend channel.
+// The engine from end to end, in Cloudflare's own runtime on this machine, with a pretend Telegram.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { planVariable } from "../../tools/worker.mjs";
-import { address, clean, kill, output, recent, senders, start } from "./runtime.ts";
+import { address, bot, clean, connect, hook, kill, output, recent, senders, start } from "./runtime.ts";
+import { pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
-type Message = { alert: string; round?: number; step?: number; unanswered?: boolean };
 
-const messages: Message[] = [];
-const channel = createServer((request, response) => {
-  let body = "";
-  request.on("data", (part: Buffer) => (body += part.toString()));
-  request.on("end", () => {
-    const message = JSON.parse(body) as Message;
-    messages.push(message);
-    // This alert's first step is refused, and every other message is taken.
-    response.writeHead(message.alert === "refused" && message.step === 0 ? 500 : 200).end();
-  });
-});
+const [alex, sam] = [101, 102];
+const telegram = await pretendTelegram(bot.token);
 let vars: string[] = [];
 const plans = mkdtempSync(join(tmpdir(), "bellrope-plan-"));
 
@@ -35,16 +23,17 @@ function planFile(name: string, text: string): string {
 }
 
 before(async () => {
-  await once(channel.listen(0, "127.0.0.1"), "listening");
-  const { port } = channel.address() as AddressInfo;
   const plan = planVariable(planFile("good.txt", "# Made-up people\nstep alex 10s\nstep sam 10s # the last one\n"));
-  vars = [plan, `CHANNEL_URL:http://127.0.0.1:${port}`];
+  vars = [plan, `TELEGRAM_URL:${telegram.url}`];
   await start(vars);
+  await hook(telegram);
+  await connect(telegram, "alex", alex);
+  await connect(telegram, "sam", sam);
 });
 after(async () => {
   await clean();
   rmSync(plans, { recursive: true });
-  channel.close();
+  telegram.close();
 });
 
 let calls = 0;
@@ -69,8 +58,10 @@ async function until(id: string, ready: (state: State) => boolean): Promise<Stat
 }
 
 const ended = ({ status }: State) => status === "unanswered";
-const sent = (id: string) => messages.filter(({ alert }) => alert === id);
-const steps = (id: string) => sent(id).map(({ step }) => step);
+const sent = (id: string) => telegram.messages.filter(({ text }) => new RegExp(`[Aa]lert ${id}(?![\\w-])`).test(text));
+/** Who got the messages about an alert, in order. */
+const chats = (id: string) => sent(id).map(({ chat_id }) => chat_id);
+const isLast = ({ text }: { text: string }) => text.includes("Nobody answered");
 const events = ({ history }: State) => history.map(({ what, step }) => `${what} ${String(step)}`);
 
 test("the same key a hundred times at once is one alert", async () => {
@@ -79,7 +70,7 @@ test("the same key a hundred times at once is one alert", async () => {
   assert.ok(round > 0 && round <= Date.now(), "the first round is the time");
   assert.ok(replies.every(([status, state]) => status === 200 && state.status === "open" && state.round === round));
   await until("busy", ({ history }) => history.length > 1);
-  assert.deepEqual(steps("busy"), [0]);
+  assert.deepEqual(chats("busy"), [alex]);
   await call("POST", "busy/resolve");
 });
 
@@ -91,18 +82,16 @@ test("an alert survives a forced restart, reaches every step, and ends with one 
   const state = await until("normal", ended);
   assert.deepEqual(events(state), ["opened 0", "taken 0", "timed out 0", "taken 1", "timed out 1"]);
   assert.ok(state.history.every(({ at_ms }, index) => at_ms >= (state.history[index - 1]?.at_ms ?? 1)));
-  await sleep(500);
-  const { round } = state;
-  assert.deepEqual(sent("normal").slice(0, 2), [
-    { alert: "normal", round, step: 0 },
-    { alert: "normal", round, step: 1 },
-  ]);
-  assert.deepEqual(sent("normal").slice(2), [{ alert: "normal", unanswered: true }]);
+  for (let tries = 0; tries < 20 && sent("normal").length < 4; tries += 1) await sleep(250);
+  assert.deepEqual(chats("normal"), [alex, sam, alex, sam]);
+  assert.deepEqual(sent("normal").map(isLast), [false, false, true, true]);
 });
 
 test("a refused message leads to the next step at once", async () => {
+  telegram.refusing.add(alex);
   await call("POST", "refused");
   const state = await until("refused", ({ history }) => history.length > 2);
+  telegram.refusing.delete(alex);
   assert.deepEqual(events(state), ["opened 0", "refused 0", "taken 1"]);
   const [opened, , taken] = state.history;
   assert.ok((taken?.at_ms ?? Infinity) - (opened?.at_ms ?? 0) < 10_000, "nobody waited for the timer");
@@ -115,7 +104,7 @@ test("a resolved alert contacts nobody else, and its key can start again", async
   const [, first] = await call("POST", "over/resolve");
   assert.equal(first.status, "resolved");
   await sleep(11_000);
-  assert.deepEqual(steps("over"), [0]);
+  assert.deepEqual(chats("over"), [alex]);
   assert.equal((await call("POST", "over"))[1].round, first.round + 1);
   await call("POST", "over/resolve");
 });
@@ -147,13 +136,13 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"alarm failed"'));
   assert.equal((await call("GET", "damaged-1"))[0], 500);
   assert.equal(sent("lost-0").length, 0, "without the check, nothing happens");
-  const waiting = () => lost.filter((id) => !sent(id).some(({ unanswered }) => unanswered));
+  const waiting = () => lost.filter((id) => !sent(id).some(isLast));
   for (let runs = 0; runs < 60 && waiting().length > 0; runs += 1) {
     await check();
     await sleep(1000);
   }
   assert.deepEqual(waiting(), []);
-  assert.deepEqual([...new Set(steps("lost-0"))].slice(0, 2), [0, 1]);
+  assert.deepEqual([...new Set(chats("lost-0"))], [alex, sam]);
   assert.match(output(), /"alert_id":"damaged-1","event":"check","step":"not woken"/);
 });
 

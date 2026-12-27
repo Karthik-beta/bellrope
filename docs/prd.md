@@ -459,7 +459,8 @@ Versions were read from npm, crates.io and GitHub on 26 December 2026. Each pin 
 | Apalache | Checks every state of the model. Used by Quint | 0.62.4 |
 | Quint evaluator | Runs the model. Used by Quint | 0.8.0 |
 | Java (Temurin) | Runs Apalache | 25.0.5 |
-| serde, anyhow | Used by the trace replay test only | 1.0.230, 1.0.105 |
+| serde, serde_json | Read and write JSON, for Telegram and for what is saved. The Worker library brings both anyway, and the trace replay test uses serde too | 1.0.230, 1.0.157 |
+| anyhow | Used by the trace replay test only | 1.0.105 |
 | arbitrary, libfuzzer-sys | Used by the fuzz targets only | 1.5.0, 0.4.13 |
 
 TypeScript tests use the test runner that comes with Node.js.

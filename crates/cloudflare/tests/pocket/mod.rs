@@ -44,6 +44,9 @@ pub struct Pocket {
     pub refuses: RefCell<BTreeSet<u32>>,
     /// Every message that the channel was given.
     pub messages: RefCell<Vec<Place>>,
+    /// How many earlier messages still have to show an answer, and how many were changed.
+    pub unshown: Cell<u32>,
+    pub shown: Cell<u32>,
     /// How often the last message was tried, and whether the channel refuses it.
     pub last_messages: Cell<u32>,
     pub refuses_last: Cell<bool>,
@@ -131,6 +134,14 @@ impl Host for Pocket {
     async fn contact(&self, place: Place) -> bool {
         self.messages.borrow_mut().push(place);
         !self.refuses.borrow().contains(&place.step)
+    }
+
+    async fn show_answer(&self, most: u32) -> u32 {
+        assert!(most > 0, "a run that may send nothing asks for nothing");
+        let tried = self.unshown.get().min(most);
+        self.unshown.set(self.unshown.get() - tried);
+        self.shown.set(self.shown.get() + tried);
+        tried
     }
 
     async fn last_message_until(&self) -> Result<Option<u64>, Crash> {
