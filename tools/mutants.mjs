@@ -14,22 +14,23 @@ export const withoutProofs = (text) =>
     .replace(/^verus! \{$/m, "")
     .replace(/^\} \/\/ verus!$/m, "")
     .replace(/^(?:\/\/\/.*\n)*pub open spec fn [\s\S]*?^\}\n/gm, "")
-    .replace(/^ {4}(requires|ensures)\n[\s\S]*?(?=^\{$)/gm, "")
+    .replace(/^ {4,8}(requires|ensures)\n[\s\S]*?(?=^ {0,4}\{$)/gm, "")
+    .replace(/^ +assert\(.*\);\n/gm, "")
     .replace(/-> \(\w+: (.+?)\)(?=\n)/g, "-> $1")
     .replace("use vstd::prelude::*;\n", "");
 
 if (isMain(import.meta.url)) {
   const copy = join(root, "target", "mutants");
-  const source = "crates/core/src/lib.rs";
+  const sources = lines(git("ls-files", "crates/core/src"));
   for (const name of ["crates", "spec", "mutants.out"]) rmSync(join(copy, name), { recursive: true, force: true });
   for (const file of lines(git("ls-files", "Cargo.*", "crates", "spec")).filter((name) =>
     existsSync(join(root, name)),
   )) {
     cpSync(join(root, file), join(copy, file));
   }
-  writeFileSync(join(copy, source), withoutProofs(read(source)));
+  for (const source of sources) writeFileSync(join(copy, source), withoutProofs(read(source)));
   // Only tests that need no other tool: the proofs and the model have checks of their own.
-  rmSync(join(copy, "crates/cloudflare/tests/model.rs"));
+  for (const test of ["model", "engine"]) rmSync(join(copy, `crates/cloudflare/tests/${test}.rs`));
   const run = spawnSync(
     "cargo",
     [
@@ -39,8 +40,7 @@ if (isMain(import.meta.url)) {
       "nextest",
       "--test-workspace",
       "true",
-      "--file",
-      source,
+      ...sources.flatMap((source) => ["--file", source]),
       "--file",
       "crates/cloudflare/src/journey.rs",
       "--no-shuffle",

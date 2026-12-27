@@ -205,6 +205,9 @@ test("mutation testing sees the core as ordinary Rust", () => {
   const plain = withoutProofs(read("crates/core/src/lib.rs"));
   assert.match(plain, /pub fn next_count\(count: u32, limit: u32\) -> u32\n\{/);
   assert.doesNotMatch(plain, /verus!|ensures|==>|spec fn/);
+  const engine = withoutProofs(read("crates/core/src/engine.rs"));
+  assert.match(engine, /pub fn actions\(&self\) -> Vec<Action>\n {4}\{/);
+  assert.doesNotMatch(engine, /verus!|ensures|==>|spec fn|assert\(/);
 });
 
 test("a removed or skipped test needs a reason", () => {
@@ -226,6 +229,8 @@ test("protected paths and changed contracts must be named", () => {
   assert.deepEqual(changedContracts(core, core.replace("decision.alert is None", "true")), ["decide"]);
   assert.deepEqual(changedContracts(core, core.replace("{ u64::MAX } else", "{ 0 } else")), ["due"]);
   assert.deepEqual(changedContracts(core, core.replace("count.saturating_add(1)", "count")), []);
+  const engine = read("crates/core/src/engine.rs");
+  assert.deepEqual(changedContracts(engine, engine.replace("actions@ == in_order(*self),", "true,")), ["actions"]);
   assert.equal(unmentioned("Changes tools/ only", ["tools/", "spec/"], ["decide"]).length, 2);
 });
 

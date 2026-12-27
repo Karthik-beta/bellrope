@@ -2,7 +2,7 @@
 
 **Status:** Approved by the maintainer on 27 December 2026, with every recommended choice.
 
-The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written, and the code is not.
+The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written and the core is proven. Nothing runs it yet.
 
 ## The life of an alert
 

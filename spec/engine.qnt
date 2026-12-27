@@ -25,13 +25,7 @@ module engine {
     returns: bool,
   }
 
-  /// What is saved, which timers wait, and which messages are on their way.
-  var alert: Alert
-  var timers: Set[Place]
-  var sending: Set[Place]
-
-  /// What really happened. The engine can't see this, and only the promises below use it.
-  var seen: {
+  type Seen = {
     accepted: bool,
     starts: Place -> int,
     delivered: Set[Place],
@@ -40,6 +34,14 @@ module engine {
     startedLate: bool,
     crashes: int,
   }
+
+  /// What is saved, which timers wait, and which messages are on their way.
+  var alert: Alert
+  var timers: Set[Place]
+  var sending: Set[Place]
+
+  /// What really happened. The engine can't see this, and only the promises below use it.
+  var seen: Seen
 
   pure val PLACES = tuples(0.to(MAX_ROUND), 0.to(LAST))
 
@@ -73,39 +75,34 @@ module engine {
     },
   }
 
-  /// Carries out a change without a crash.
-  action change(target: Alert, old: Set[Place]): bool = all {
-    timers' = timers.exclude(old).union(needed(target)),
-    alert' = target,
-  }
+  /// Where a crash comes, if at all: after the new timer is set, or after the alert is saved.
+  pure val STOPS = Set("never", "beforeSaving", "afterSaving")
 
-  /// The program stops after the new timer is set, or after the alert is saved. Messages on their way are forgotten.
-  action changeThenCrash(target: Alert): bool = all {
-    seen.crashes < MAX_CRASHES,
-    timers' = timers.union(needed(target)),
-    any { alert' = alert, alert' = target },
-    sending' = Set(),
+  /// Carries out a change, and removes the old timers. A crash forgets the messages on their way.
+  action change(target: Alert, old: Set[Place], waiting: Set[Place], after: Seen, stop: str): bool = all {
+    stop == "never" or seen.crashes < MAX_CRASHES,
+    timers' = timers.union(needed(target)).exclude(if (stop == "never") old.exclude(needed(target)) else Set()),
+    alert' = if (stop == "beforeSaving") alert else target,
+    sending' = if (stop == "never") waiting else Set(),
+    seen' =
+      if (stop == "never") after
+      else { ...(if (stop == "beforeSaving") seen else after), crashes: seen.crashes + 1 },
   }
-
-  pure def ended(a: Alert): bool = Set("acknowledged", "resolved", "unanswered").contains(a.status)
 
   /// The key arrives. An open alert takes it in, and nothing changes. Otherwise a new round starts.
-  action receive = any {
-    all {
-      alert.status == "open",
+  action receive = {
+    nondet stop = STOPS.oneOf()
+    if (alert.status == "open") all {
+      stop == "never",
       alert' = alert,
       timers' = timers,
       sending' = sending,
       seen' = { ...seen, accepted: true },
-    },
-    all {
-      alert.status == "none" or (ended(alert) and alert.round < MAX_ROUND),
+    } else all {
+      alert.status == "none" or alert.round < MAX_ROUND,
       val target = opened(if (alert.status == "none") 0 else alert.round + 1)
-      any {
-        all { change(target, Set()), sending' = sending, seen' = { ...seen, accepted: true } },
-        all { changeThenCrash(target), seen' = { ...seen, crashes: seen.crashes + 1 } },
-      },
-    },
+      change(target, Set(), sending, if (stop == "never") { ...seen, accepted: true } else seen, stop),
+    }
   }
 
   /// The engine starts to send the message of this step.
@@ -136,22 +133,22 @@ module engine {
   }
 
   /// The channel refused a message. The next step starts at once.
-  action refused = all {
+  action refused = {
     nondet place = sending.oneOf()
-    if (alert.status == "open" and place == here(alert)) all {
-      change(advanced(alert), Set(place)),
-      sending' = sending.exclude(Set(place)),
-      seen' = {
-        ...seen,
-        failed: seen.failed.union(Set(place)),
-        finished: seen.finished.union(Set(place)),
-      },
-    } else all {
+    nondet stop = STOPS.oneOf()
+    val current = alert.status == "open" and place == here(alert)
+    val after =
+      if (current)
+        { ...seen, failed: seen.failed.union(Set(place)), finished: seen.finished.union(Set(place)) }
+      else seen
+    if (current) change(advanced(alert), Set(place), sending.exclude(Set(place)), after, stop)
+    else all {
+      stop == "never",
       sending' = sending.exclude(Set(place)),
       alert' = alert,
       timers' = timers,
       seen' = seen,
-    },
+    }
   }
 
   /// The program stops while messages are on their way. Each may have arrived or not.
@@ -165,59 +162,47 @@ module engine {
   }
 
   /// A timer fires. One that belongs to another step or round is only removed.
-  action fire = all {
+  action fire = {
     nondet place = timers.oneOf()
-    if (alert.status == "open" and place == here(alert)) {
-      // A step that ran out before its message was taken is saved as failed.
-      val after = {
-        ...seen,
-        failed: if (alert.sent) seen.failed else seen.failed.union(Set(place)),
-        finished: seen.finished.union(Set(place)),
-      }
-      any {
-        all { change(advanced(alert), Set(place)), sending' = sending, seen' = after },
-        // Nothing was saved, so the step isn't over.
-        all {
-          seen.crashes < MAX_CRASHES,
-          timers' = timers.union(needed(advanced(alert))),
-          alert' = alert,
-          sending' = Set(),
-          seen' = { ...seen, crashes: seen.crashes + 1 },
-        },
-        all {
-          seen.crashes < MAX_CRASHES,
-          timers' = timers.union(needed(advanced(alert))),
-          alert' = advanced(alert),
-          sending' = Set(),
-          seen' = { ...after, crashes: seen.crashes + 1 },
-        },
-      }
-    } else if (alert.status == "acknowledged" and alert.returns and place == (alert.round, BACK)) any {
-      all { change(opened(alert.round + 1), Set(place)), sending' = sending, seen' = seen },
-      all { changeThenCrash(opened(alert.round + 1)), seen' = { ...seen, crashes: seen.crashes + 1 } },
-    } else all {
+    nondet stop = STOPS.oneOf()
+    // A step that ran out before its message was taken is saved as failed.
+    val after = {
+      ...seen,
+      failed: if (alert.sent) seen.failed else seen.failed.union(Set(place)),
+      finished: seen.finished.union(Set(place)),
+    }
+    if (alert.status == "open" and place == here(alert)) change(advanced(alert), Set(place), sending, after, stop)
+    else if (alert.status == "acknowledged" and alert.returns and place == (alert.round, BACK))
+      change(opened(alert.round + 1), Set(place), sending, seen, stop)
+    else all {
+      stop == "never",
       timers' = timers.exclude(Set(place)),
       alert' = alert,
       sending' = sending,
       seen' = seen,
-    },
+    }
   }
 
-  /// A person answers with a button from some round, or the sender resolves the alert. An old button changes nothing.
-  action answer = all {
+  /// A person answers with a button from some round, or the sender resolves the alert.
+  action answer = {
     nondet round = 0.to(MAX_ROUND).oneOf()
     nondet status = Set("acknowledged", "resolved").oneOf()
     nondet returns = Set(true, false).oneOf()
-    all {
-      round == alert.round,
-      alert.status == "open" or (alert.status == "acknowledged" and status == "resolved"),
-      returns implies (status == "acknowledged" and alert.round < MAX_ROUND),
-      val target = { ...alert, status: status, returns: returns }
-      any {
-        all { change(target, Set()), sending' = sending, seen' = seen },
-        all { changeThenCrash(target), seen' = { ...seen, crashes: seen.crashes + 1 } },
-      },
-    },
+    nondet stop = STOPS.oneOf()
+    // An old button, or a second answer, changes nothing.
+    if (round == alert.round and (alert.status == "open" or (alert.status == "acknowledged" and status == "resolved")))
+      all {
+        returns implies (status == "acknowledged" and alert.round < MAX_ROUND),
+        change({ ...alert, status: status, returns: returns }, Set(), sending, seen, stop),
+      }
+    else all {
+      stop == "never",
+      not(returns),
+      alert' = alert,
+      timers' = timers,
+      sending' = sending,
+      seen' = seen,
+    }
   }
 
   action step = any {

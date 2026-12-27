@@ -1,10 +1,10 @@
 # Proofs
 
-What is proven about Bellrope, what is only tested, and what has to be trusted. Everything here is about a throwaway example that Phase 1 deletes.
+What is proven about Bellrope, what is only tested, and what has to be trusted. PROOF-1 to PROOF-5 are about the throwaway example, which goes once the engine runs. PROOF-6 to PROOF-11 are about the engine, which nothing runs yet.
 
 ## Proven
 
-[Verus](https://github.com/verus-lang/verus) proves these for every possible input. The contracts are in [`crates/core/src/lib.rs`](crates/core/src/lib.rs).
+[Verus](https://github.com/verus-lang/verus) proves these for every possible input. The contracts are in [`lib.rs`](crates/core/src/lib.rs) for the example, and in [`engine.rs`](crates/core/src/engine.rs) for the engine.
 
 | Code | Claim | Where |
 | --- | --- | --- |
@@ -13,12 +13,18 @@ What is proven about Bellrope, what is only tested, and what has to be trusted. 
 | PROOF-3 | A new alert's timer is set, ten seconds ahead, before the alert is saved, so a crash can't leave an alert without a timer | `decide` |
 | PROOF-4 | A repeated timer changes nothing and saves nothing | `decide` |
 | PROOF-5 | The core can't overflow, panic or read outside a list | the whole core |
+| PROOF-6 | A saved alert is never lost, and nothing changes without being saved (ENG-1) | `keeps_promises` |
+| PROOF-7 | An open alert always gets the timer of its step, before it is saved. An old timer is removed only afterwards (ENG-2) | `needed`, `in_order` |
+| PROOF-8 | A step ends only when its own message is refused or its own time runs out, and the next one follows at once (ENG-3, ENG-6) | `decide` |
+| PROOF-9 | Only an open alert contacts anyone, only for its own step, and never after an answer (ENG-4) | `contacts_rightly` |
+| PROOF-10 | A step whose message wasn't taken in time is saved as missed (ENG-5) | `fired` |
+| PROOF-11 | The key of an open alert changes nothing, and neither does a timer, message or button of an earlier step or round (ENG-7) | `decide` |
 
 ## Checked in every reachable state
 
 [Quint](https://github.com/quint-co/quint) and Apalache check the model in [`spec/alert.qnt`](spec/alert.qnt) up to ten steps, which is more than its five reachable states need. An accepted alert is never lost, it is counted once, and an alert that is waiting always has a timer. This is about the model. The code is compared with the model by replaying steps from it ([`model.rs`](crates/cloudflare/tests/model.rs)), which is a test and not a proof.
 
-[`spec/engine.qnt`](spec/engine.qnt) models the engine that comes next. TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. No code follows it yet.
+[`spec/engine.qnt`](spec/engine.qnt) models the engine that comes next. TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. [`engine.rs`](crates/cloudflare/tests/engine.rs) replays 300 random histories of it against the core, with every kind of step and crash. That is a test too.
 
 ## Only tested
 
