@@ -16,9 +16,10 @@
 
 - AGT-3: no agent session has run inside the dev container.
 - AGT-13, AGT-16 and AGT-18: each needs a fresh session with a prepared case.
-- CHK-1 and CHK-7: the quick check and CI are slower than their limits. This is the first task after Phase 0 (F-13 and F-14 in the review table).
+- CHK-1: the quick check for a change to the core took about 56 seconds, and the limit is 30. It does less since #46, and hasn't been measured again.
+- CHK-7: a failing unit test took about 7 minutes to show, and the limit is 5. Most of that was building the container and waiting for a machine.
 - CHK-6: the check for missing licence headers has no broken example.
-- TST-3 and CHK-3: the nightly run hasn't happened yet.
+- TST-3 and CHK-3: the deep check passed when it was started by hand. Its first run at night hasn't happened yet.
 - SKL-9: the output of the rollback test wasn't kept, so only its summary shows that no alert was lost.
 - CI-8: Dependabot has opened no pull request yet.
 
