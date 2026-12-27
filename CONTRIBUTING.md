@@ -1,6 +1,6 @@
 # Contributing
 
-Bellrope is in Phase 0 and has no usable product yet. Reports, corrections and questions are welcome.
+Bellrope has no usable product yet. Reports, corrections and questions are welcome.
 
 ## Before you start
 
