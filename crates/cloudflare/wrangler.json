@@ -7,15 +7,17 @@
   "build": { "command": "node ../../tools/worker.mjs build" },
   "secrets": { "required": ["ALERT_SECRET"] },
   "vars": { "PLAN_WAITS_MS": "300000,300000,300000", "CHANNEL_URL": "" },
+  "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "ALERTS", "class_name": "Alerts" },
-      { "name": "PAGER", "class_name": "Pager" }
+      { "name": "PAGER", "class_name": "Pager" },
+      { "name": "OPEN_ALERTS", "class_name": "OpenAlerts" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Alerts"] },
-    { "tag": "v2", "new_sqlite_classes": ["Pager"] }
+    { "tag": "v2", "new_sqlite_classes": ["Pager", "OpenAlerts"] }
   ],
   "observability": { "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } }
 }

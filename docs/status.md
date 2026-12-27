@@ -4,7 +4,7 @@
 
 **Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestone 8 is done.
 
-**Next:** [what the engine promises](engine.md) is approved, and its model is checked. [The first version's requirements](first-version.md) are approved too. [The core](../crates/core/src/engine.rs) is proven and follows the model. The adapter for Cloudflare is built next.
+**Next:** [what the engine promises](engine.md) is approved, and its model is checked. [The first version's requirements](first-version.md) are approved too. [The core](../crates/core/src/engine.rs) is proven and follows the model. It runs in Cloudflare's local runtime with a pretend channel, and a check each minute wakes alerts that are late. Deleting finished alerts, and reading data from older versions, come next (milestone 11).
 
 ## Waiting for the maintainer
 

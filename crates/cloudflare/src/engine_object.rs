@@ -1,13 +1,14 @@
 //! One engine alert in its own Durable Object, with its storage, its alarm and its channel.
 
-use crate::pager::{handle, wake, Host};
+use crate::open_alerts;
+use crate::pager::{handle, report, wake, Host};
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use worker::{
     console_log, durable_object, wasm_bindgen, web_sys, AbortSignal, Date, DurableObject, Env, Error, Fetch,
-    ListOptions, Method, Request, RequestInit, Response, Result, State, Storage,
+    ListOptions, Method, Request, RequestInit, Response, Result, State, Storage, Stub,
 };
 
 /// How long to wait before a run that failed is repeated.
@@ -15,11 +16,17 @@ const RETRY_MS: u64 = 30_000;
 /// No answer from the channel within this time counts as a refusal (TEL-4).
 const CHANNEL_TIMEOUT_MS: u32 = 10_000;
 
-/// The alert's key and what the sender wants, from `/pager/KEY` or `/pager/KEY/resolve`.
-pub fn route(path: &str) -> Option<(&str, bool)> {
+/// The alert's key and what to do, from `/pager/KEY`, `/pager/KEY/resolve` or `/pager/KEY/wake`.
+pub fn route(path: &str) -> Option<(&str, &str)> {
     let rest = path.strip_prefix("/pager/")?;
-    let (key, resolve) = rest.strip_suffix("/resolve").map_or((rest, false), |key| (key, true));
-    crate::cloudflare::good_id(key).then_some((key, resolve))
+    let (key, wish) = rest.split_once('/').unwrap_or((rest, ""));
+    crate::cloudflare::good_id(key).then_some((key, wish))
+}
+
+/// Sends a request without a body to another object.
+pub async fn post(object: &Stub, path: &str) -> Result<Response> {
+    let request = Request::new(&format!("https://object{path}"), Method::Post)?;
+    object.fetch_with_request(request).await
 }
 
 /// One alert. Its name is the alert's key.
@@ -37,27 +44,21 @@ impl Pager {
             key: self.state.id().name().unwrap_or_default(),
         }
     }
-}
 
-impl DurableObject for Pager {
-    fn new(state: State, env: Env) -> Self {
-        Self { state, env }
-    }
-
-    async fn fetch(&self, request: Request) -> Result<Response> {
+    async fn answer(&self, request: Request) -> Result<Response> {
         let path = request.path();
-        let Some((_, resolve)) = route(&path) else {
+        let Some((_, wish)) = route(&path) else {
             return Response::error("not found", 404);
         };
         let host = self.host();
-        match (request.method(), resolve) {
-            (Method::Get, false) => {}
-            (Method::Post, false) => {
+        match (request.method(), wish) {
+            (Method::Get, "") => return host.describe().await,
+            (Method::Post, "") => {
                 let plan = plan(&self.env)?;
                 let now_ms = host.now_ms();
                 handle(&host, Some(&plan), Event::Received { now_ms }).await?;
             }
-            (Method::Post, true) => {
+            (Method::Post, "resolve") => {
                 if let Some((alert, _)) = host.load().await? {
                     let round = alert.place.round;
                     let now_ms = host.now_ms();
@@ -65,9 +66,37 @@ impl DurableObject for Pager {
                     handle(&host, None, Event::Answered { round, answer, now_ms }).await?;
                 }
             }
-            _ => return Response::error("method not allowed", 405),
+            // The check each minute found this alert late. This doesn't rely on the alarm, which may be what failed.
+            (Method::Post, "wake") => {
+                if let Some(due_ms) = wake(&host).await? {
+                    self.state.storage().delete_alarm().await?;
+                    host.wake_by(due_ms).await?;
+                }
+                return Response::ok("");
+            }
+            (_, "" | "resolve" | "wake") => return Response::error("method not allowed", 405),
+            _ => return Response::error("not found", 404),
         }
+        // Before the answer, so that nothing is accepted that only one mechanism knows (KEEP-2).
+        report(&host).await?;
         host.describe().await
+    }
+}
+
+impl DurableObject for Pager {
+    fn new(state: State, env: Env) -> Self {
+        Self { state, env }
+    }
+
+    /// Every failure is logged and answered, so that the sender knows the alert wasn't accepted.
+    async fn fetch(&self, request: Request) -> Result<Response> {
+        match self.answer(request).await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                self.host().log("failed", &error.to_string());
+                Response::error("this alert can't be read or saved, so nothing was accepted", 500)
+            }
+        }
     }
 
     async fn alarm(&self) -> Result<Response> {
@@ -101,10 +130,10 @@ fn plan(env: &Env) -> Result<Plan> {
     clippy::cast_sign_loss,
     reason = "the range is checked first"
 )]
-fn whole(value: &wasm_bindgen::JsValue) -> Option<u64> {
-    let number = value.as_f64()?;
-    let exact = (0.0..=worker::js_sys::Number::MAX_SAFE_INTEGER).contains(&number) && number.fract() == 0.0;
-    exact.then_some(number as u64)
+pub fn number(value: &wasm_bindgen::JsValue) -> Option<u64> {
+    let value = value.as_f64()?;
+    let exact = (0.0..=worker::js_sys::Number::MAX_SAFE_INTEGER).contains(&value) && value.fract() == 0.0;
+    exact.then_some(value as u64)
 }
 
 struct CloudflareHost<'a> {
@@ -135,7 +164,7 @@ impl CloudflareHost<'_> {
         for value in found.values() {
             let numbers: Option<Vec<u64>> = worker::js_sys::Array::from(&value?)
                 .iter()
-                .map(|number| whole(&number))
+                .map(|value| number(&value))
                 .collect();
             // A damaged line must not hide the rest of the alert.
             let line = numbers.and_then(|numbers| Line::read(&numbers));
@@ -204,6 +233,9 @@ impl Host for CloudflareHost<'_> {
         ]);
         // One call, so both are stored or neither is.
         self.storage.put_multiple(changes).await?;
+        if cfg!(feature = "test-faults") && self.key.starts_with("damaged-") && saved.alert.sent {
+            self.storage.put("alert", [0]).await?;
+        }
         self.storage.sync().await
     }
 
@@ -227,7 +259,7 @@ impl Host for CloudflareHost<'_> {
             let key = entry.get(0).as_string().unwrap_or_default();
             // A timer that can't be read is an error, because skipping it would lose its alert without a word.
             let unreadable = || Error::RustError(format!("unreadable timer {key}"));
-            let due_ms = whole(&entry.get(1)).ok_or_else(unreadable)?;
+            let due_ms = number(&entry.get(1)).ok_or_else(unreadable)?;
             timers.push((due_ms, read_timer_key(&key).ok_or_else(unreadable)?));
         }
         timers.sort_by_key(|(due_ms, _)| *due_ms);
@@ -235,12 +267,28 @@ impl Host for CloudflareHost<'_> {
     }
 
     async fn wake_by(&self, at_ms: u64) -> Result<()> {
+        if cfg!(feature = "test-faults") && self.key.starts_with("lost-") {
+            return Ok(());
+        }
         let set = self.storage.get_alarm().await?.and_then(|set| u64::try_from(set).ok());
         if set.is_none_or(|set| at_ms < set) {
             let wait = Duration::from_millis(at_ms.saturating_sub(self.now_ms()));
             self.storage.set_alarm(wait).await?;
         }
         Ok(())
+    }
+
+    async fn list_open(&self, due_ms: Option<u64>) -> Result<()> {
+        let key = &self.key;
+        let (method, path) = due_ms.map_or((Method::Delete, format!("/{key}/")), |due_ms| {
+            (Method::Put, format!("/{key}/{due_ms}"))
+        });
+        let request = Request::new(&format!("https://object{path}"), method)?;
+        let reply = open_alerts::list(self.env)?.fetch_with_request(request).await?;
+        match reply.status_code() {
+            200 => Ok(()),
+            status => Err(Error::RustError(format!("the list of open alerts answered {status}"))),
+        }
     }
 
     async fn contact(&self, place: Place) -> bool {

@@ -32,6 +32,8 @@ pub struct Pocket {
     pub timers: RefCell<Vec<(u64, Timer)>>,
     pub history: RefCell<Vec<(Entry, Place)>>,
     pub last_message_due: Cell<bool>,
+    /// What the list of open alerts says about this one.
+    pub listed_ms: Cell<Option<u64>>,
     /// When the program runs again by itself.
     pub alarm_ms: Cell<Option<u64>>,
     /// How many more changes succeed before the program crashes. `None` never crashes.
@@ -112,6 +114,12 @@ impl Host for Pocket {
         self.change()?;
         let earliest = self.alarm_ms.get().map_or(at_ms, |alarm_ms| alarm_ms.min(at_ms));
         self.alarm_ms.set(Some(earliest));
+        Ok(())
+    }
+
+    async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Crash> {
+        self.change()?;
+        self.listed_ms.set(due_ms);
         Ok(())
     }
 

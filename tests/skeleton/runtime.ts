@@ -35,7 +35,18 @@ export async function start(vars: string[] = []): Promise<void> {
   url = `http://127.0.0.1:${port}`;
   const secrets = join(store, "secrets.env");
   writeFileSync(secrets, `ALERT_SECRET=${secret}\n`);
-  const args = ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", store, "--env-file", secrets];
+  const args = [
+    "dev",
+    "--ip",
+    "127.0.0.1",
+    "--port",
+    String(port),
+    "--persist-to",
+    store,
+    "--env-file",
+    secrets,
+    "--test-scheduled",
+  ];
   for (const value of vars) args.push("--var", value);
   const env = { ...process.env, BELLROPE_FAULTS: "true", WRANGLER_SEND_METRICS: "false" };
   const child = spawn(process.execPath, [wrangler, ...args, "--show-interactive-dev-session=false"], {
