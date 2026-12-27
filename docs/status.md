@@ -1,8 +1,8 @@
 # Status
 
-**Now:** every milestone of Phase 0 is built. The end-of-phase review ran on 27 December 2026. Its findings and decisions are in [the plan](prd.md#review-table).
+**Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Next:** the maintainer closes Phase 0, and then the engine's promises are specified.
+**Next:** agree what the engine promises, and model it before any code is written.
 
 ## Waiting for the maintainer
 
@@ -10,9 +10,10 @@
 | --- | --- |
 | Registering for the badge (BDG-1) and with Codecov (BDG-4) | The maintainer signs up personally. The answers are in [best-practices.md](best-practices.md) |
 | Where Kiri keeps its storage (TOOL-3) | It lies on the C: drive now |
-| Closing Phase 0 | Only the maintainer can say so |
 
-## Not shown yet
+## Accepted exceptions
+
+These weren't met or shown when Phase 0 closed. They stay open as work.
 
 - AGT-3: no agent session has run inside the dev container.
 - AGT-13, AGT-16 and AGT-18: each needs a fresh session with a prepared case.

@@ -495,13 +495,13 @@ The riskiest question comes first: can Verus-checked Rust run on Cloudflare with
 
 Phase 0 is ready for review when all of these are true:
 
-- [ ] The full check passes in CI from a fresh clone, and setup works on a clean machine
-- [ ] Every gate has rejected its broken example
-- [ ] The verified function runs in the deployed Worker, under 10 ms of CPU time
-- [ ] A bug planted in the Rust example is caught by a proof, a trace replay or a test, and the report says which
-- [ ] The rough-prompt test passed (AGT-8)
-- [ ] Every requirement is marked passed, or has an exception approved by Karthik
-- [ ] No real pager behaviour exists in the code
+- [x] The full check passes in CI from a fresh clone, and setup works on a clean machine
+- [x] Every gate has rejected its broken example. Exception: the check for missing licence headers
+- [x] The verified function runs in the deployed Worker, under 10 ms of CPU time. Exception: the slowest of 100 calls used 12.0 ms (F-19)
+- [x] A bug planted in the Rust example is caught by a proof, a trace replay or a test, and the report says which
+- [x] The rough-prompt test passed (AGT-8)
+- [x] Every requirement is marked passed, or has an exception approved by Karthik. The exceptions are in [status.md](status.md#accepted-exceptions)
+- [x] No real pager behaviour exists in the code
 
 ## End-of-phase review
 
@@ -621,3 +621,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.16 | 26 December 2026 | Workspace moved to the D: drive, with milestone 1 run directly on Windows | D: drive only: decided by Karthik |
 | 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Approved by Karthik |
 | 0.18 | 27 December 2026 | End-of-phase review: findings and decisions recorded, scope of visual design corrected, and the version table completed | Decisions delegated by Karthik |
+| 0.19 | 27 December 2026 | Phase 0 closed, with exceptions for what wasn’t met or shown | Approved by Karthik |

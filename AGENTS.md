@@ -1,6 +1,6 @@
 # Working on Bellrope
 
-Bellrope will be an open-source on-call pager. It is in Phase 0: the workshop is being built, and the only behaviour is one throwaway fake alert. Don't design pager behaviour.
+Bellrope will be an open-source on-call pager. Phase 0, the workshop, is closed. The next phase is being specified, and the only behaviour is still one throwaway fake alert. Don't write pager code before its specification is approved.
 
 ## Find your way
 
