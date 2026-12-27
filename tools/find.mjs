@@ -138,6 +138,6 @@ if (isMain(import.meta.url)) {
   else if (!hook) console.log("Nothing found. Try other words, or read AGENTS.md");
   if (hook)
     console.log(
-      "If this is a new request, start your answer with a task card: Goal, Files, Done when, Left alone (AGT-12). Write one for a question or a small job too.",
+      "For a new request, write a task card before you use any tool: Goal, Files, Done when, Left alone (AGT-12). A question, a lookup and a small job need one too.",
     );
 }
