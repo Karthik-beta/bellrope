@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,12 +20,14 @@ import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { git, lines, part, read, root } from "./lib.mjs";
 import {
   alertProblems,
+  caller,
   complete,
   earlier,
   estimate,
   readSettings,
   retryMs,
   send,
+  tooFew,
   tooMuch,
   usage,
   verdict,
@@ -655,13 +658,34 @@ test("an alert that was lost, doubled or ended wrongly is a problem", () => {
 test("a measurement that would use too much of the free plan isn't sent", () => {
   assert.deepEqual(estimate(1000, 3), {
     "requests to the Worker": 2500,
-    "requests to objects": 22_000,
-    "stored rows written": 44_000,
+    "requests to objects": 30_000,
+    "stored rows written": 45_000,
   });
   assert.deepEqual(tooMuch(estimate(1000, 3), 0.5), []);
   assert.deepEqual(tooMuch(estimate(1000, 3), 0.4), [
-    "44000 stored rows written is more than 40% of the free plan's 100000 a day",
+    "45000 stored rows written is more than 40% of the free plan's 100000 a day",
   ]);
+});
+
+test("a measurement needs enough senders, and they take turns to start alerts", async () => {
+  assert.deepEqual([tooFew(1000, 40), tooFew(1, 1)], [[], []]);
+  assert.match(tooFew(1000, 39).join(), /1000 alerts need 40 senders .* has 39/);
+  assert.equal(tooFew(1, 0).length, 1);
+  /** @type {(string | undefined)[]} */
+  const used = [];
+  const server = createServer((request, response) => {
+    used.push(request.headers.authorization);
+    response.end("{}");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", () => done(undefined)));
+  try {
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    const call = caller(`http://127.0.0.1:${port}`, ["one", "two"]);
+    for (const text of ["a", undefined, "b", "c"]) await call("POST", "key", text);
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(used, ["Bearer one", "Bearer two", "Bearer two", "Bearer one"]);
 });
 
 test("the cost comes from the Worker's own numbers, and is compared with the limit", async () => {
@@ -702,15 +726,17 @@ test("only a missing file starts a new measurement, never a damaged one", () => 
 test("a wrong setting is named, and its value is never repeated", () => {
   const good = {
     ALERT_URL: "https://pager.example.workers.dev",
-    ALERT_SECRET: "made-up",
+    SENDERS: "disk real\nmeasure-1 old\nmeasure-1 one\n\n  measure-2  two\nmeasure-3",
     CLOUDFLARE_API_TOKEN: "made-up",
     CLOUDFLARE_ACCOUNT_ID: "made-up",
   };
   assert.equal(readSettings(good).script, "pager");
-  assert.equal(readSettings({ ALERT_URL: good.ALERT_URL }, JSON.stringify(good)).secret, "made-up");
+  const settings = readSettings({ ALERT_URL: good.ALERT_URL }, JSON.stringify(good));
+  assert.deepEqual(settings.secrets, ["one", "two"], "one for each sender that is only for measuring");
+  assert.deepEqual(readSettings({ ...good, SENDERS: undefined }).secrets, []);
   assert.throws(() => readSettings({ ...good, ALERT_URL: "http://pager.example.invalid" }), /must start with https/);
-  assert.throws(() => readSettings({ ...good, ALERT_SECRET: "hidden\nvalue" }), {
-    message: "ALERT_SECRET is missing or unusable",
+  assert.throws(() => readSettings({ ...good, CLOUDFLARE_API_TOKEN: "hidden\nvalue" }), {
+    message: "CLOUDFLARE_API_TOKEN is missing or unusable",
   });
   assert.throws(() => readSettings({}, "hidden"), { message: "The secrets file isn't JSON" });
 });

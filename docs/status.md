@@ -2,14 +2,18 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestone 8 is done.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 12 are built. Milestone 15 is built and tested with a pretend Telegram. No real message was sent yet.
 
-**Next:** [what the engine promises](engine.md) is approved, and its model is checked. [The first version's requirements](first-version.md) are approved too. [The core](../crates/core/src/engine.rs) is proven and follows the model. It runs in Cloudflare's local runtime with a pretend channel, and a check each minute wakes alerts that are late. Deleting finished alerts, and reading data from older versions, come next (milestone 11).
+**What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this ran in Cloudflare's local runtime, and none of it is deployed.
+
+**Next:** deploy it, measure 1,000 made-up alerts (milestone 13), and answer one real alert on a phone (milestone 15). After that, the Phase 0 example is removed (milestone 14).
 
 ## Waiting for the maintainer
 
 | What | Why it waits |
 | --- | --- |
+| A Telegram bot, the plan with real people, and the new secrets | Only the maintainer can create the bot, and no secret goes through a chat. [The recipe](guides/recipes.md#deploy-the-skeleton) has the steps |
+| The first deployment of the engine | It adds Durable Object classes, so Cloudflare can't go back to the version before it (FAIL-7) |
 | Registering for the badge (BDG-1) and with Codecov (BDG-4) | The maintainer signs up personally. The answers are in [best-practices.md](best-practices.md) |
 | Where Kiri keeps its storage (TOOL-3) | It lies on the C: drive now |
 

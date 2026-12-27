@@ -1,7 +1,7 @@
 // Sends made-up alerts to a deployed test Worker, and compares what they cost with the free plan (KEEP-5, F-19).
 // Usage: measure.mjs FILE [--alerts 1000] [--gap-ms 1000] [--wait-minutes 80] [--steps 3] [--share 0.5] [--secrets-file FILE]
 // FILE keeps what was sent. Run it again with the same FILE to repeat only the report.
-// ALERT_URL, ALERT_SECRET, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID come from the environment or the secrets file.
+// ALERT_URL, SENDERS, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID come from the environment or the secrets file.
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -13,7 +13,9 @@ const CPU_LIMIT_MS = 10;
 const DAY = 100_000;
 /** Counted by hand in the adapter's code. The report shows the real number.
  * shortcut: assumes that no message is taken, so the last one is tried for an hour. Correct them after the first run. */
-const ROWS = { step: 9, resolve: 4, lastMessage: 30 };
+const ROWS = { start: 1, step: 9, resolve: 4, lastMessage: 30 };
+/** How many alerts one sender may start at once, from STARTS_A_DAY in senders.rs. */
+const STARTS_AT_ONCE = 25;
 /** A sender that has to wait longer than this for one request stops. */
 const LONGEST_WAIT_MS = 15 * MINUTE_MS;
 /** Cloudflare's numbers arrive minutes late, and storage is counted in periods of about five minutes. */
@@ -38,10 +40,13 @@ export function estimate(alerts, steps) {
   const ranOut = alerts - resolved;
   return {
     "requests to the Worker": 2 * alerts + resolved,
-    // Each step wakes the object and tells the list. The last message does both every five minutes for an hour.
-    "requests to objects": resolved * (5 + 2 * steps) + ranOut * (27 + 2 * steps),
+    // Each start asks for the sender's count, and each run for the people. Each step wakes the object and tells the
+    // list. The last message does all but the first every five minutes for an hour.
+    "requests to objects": resolved * (7 + 2 * steps) + ranOut * (41 + 2 * steps),
     "stored rows written":
-      resolved * (ROWS.step * steps + ROWS.resolve) + ranOut * (ROWS.step * steps + ROWS.lastMessage),
+      alerts * ROWS.start +
+      resolved * (ROWS.step * steps + ROWS.resolve) +
+      ranOut * (ROWS.step * steps + ROWS.lastMessage),
   };
 }
 
@@ -50,6 +55,13 @@ export const tooMuch = (use, share) =>
   Object.entries(use)
     .filter(([, count]) => count > DAY * share)
     .map(([what, count]) => `${count} ${what} is more than ${share * 100}% of the free plan's ${DAY} a day`);
+
+/** @param {number} alerts @param {number} senders */
+export function tooFew(alerts, senders) {
+  const needed = Math.ceil(alerts / STARTS_AT_ONCE);
+  if (senders >= needed) return [];
+  return [`${alerts} alerts need ${needed} senders whose names start with measure-, and SENDERS has ${senders}`];
+}
 
 /** How long a refusal asks to wait: seconds or a date, and a minute if it doesn't say.
  * @param {string | null} retryAfter @param {number} nowMs */
@@ -211,8 +223,11 @@ async function fetchUsed({ script, from, to }, account, token) {
   return usage(found);
 }
 
-/** @param {string} address @param {string} secret @returns {Call} */
-const caller = (address, secret) => async (method, path, text) => {
+/** The senders take turns to start alerts, so that none reaches its limit.
+ * @param {string} address @param {string[]} secrets @returns {Call} */
+export const caller = (address, secrets) => async (method, path, text) => {
+  const [secret = ""] = secrets;
+  if (text) secrets = [...secrets.slice(1), secret];
   try {
     const reply = await fetch(new URL(`/pager/${path}`, address), {
       method,
@@ -228,7 +243,15 @@ const caller = (address, secret) => async (method, path, text) => {
   }
 };
 
-const NAMES = /** @type {const} */ (["ALERT_URL", "ALERT_SECRET", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
+const NAMES = /** @type {const} */ (["ALERT_URL", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
+
+/** One secret for each sender that is only for measuring, so that a real sender's limit is never used up.
+ * @param {unknown} list the lines of SENDERS, each with a name and a secret */
+function measuringSecrets(list) {
+  const lines = typeof list === "string" ? list.split("\n").map((line) => line.trim().split(/\s+/)) : [];
+  const found = new Map(lines.map(([name = "", secret = ""]) => [name, secret]));
+  return [...found].filter(([name, secret]) => name.startsWith("measure-") && secret).map(([, secret]) => secret);
+}
 
 /** Reads the four settings. A message names a setting, and never repeats its value.
  * @param {Record<string, string | undefined>} environment
@@ -241,7 +264,7 @@ export function readSettings(environment, file = "{}") {
   } catch {
     throw new Error("The secrets file isn't JSON"); // the original message would quote it
   }
-  const [address, secret, token, account] = NAMES.map((name) => {
+  const [address, token, account] = NAMES.map((name) => {
     const value = environment[name] ?? saved[name];
     if (typeof value !== "string" || !/^[\x21-\x7e]+$/.test(value)) throw new Error(`${name} is missing or unusable`);
     return value;
@@ -251,7 +274,7 @@ export function readSettings(environment, file = "{}") {
   // The first part of a workers.dev address is the Worker's name.
   return {
     address: address ?? "",
-    secret: secret ?? "",
+    secrets: measuringSecrets(environment.SENDERS ?? saved.SENDERS),
     token: token ?? "",
     account: account ?? "",
     script: hostname.split(".")[0] ?? "",
@@ -297,10 +320,10 @@ if (isMain(import.meta.url)) {
     !(share > 0 && share <= 1)
   )
     throw new Error("The numbers must be above zero, and the share at most 1");
-  const secrets = values["secrets-file"];
-  const { address, secret, token, account, script } = readSettings(
+  const settings = values["secrets-file"];
+  const { address, secrets, token, account, script } = readSettings(
     process.env,
-    secrets ? readFileSync(secrets, "utf8") : undefined,
+    settings ? readFileSync(settings, "utf8") : undefined,
   );
 
   let sent = earlier(file);
@@ -310,12 +333,12 @@ if (isMain(import.meta.url)) {
       console.log(`About ${count} ${what}: ${((count / DAY) * 100).toFixed(1)}% of the free plan's ${DAY} a day`);
     const minutes = (use["requests to the Worker"] * gapMs) / MINUTE_MS + wait;
     console.log(`Sending ${alerts} alerts to ${script} takes at least ${Math.ceil(minutes)} minutes`);
-    const problems = tooMuch(use, share);
+    const problems = [...tooMuch(use, share), ...tooFew(alerts, secrets.length)];
     if (problems.length > 0) {
-      report([...problems, "Nothing was sent. Lower --alerts, or raise --share"]);
+      report([...problems, "Nothing was sent. Lower --alerts, add senders, or raise --share"]);
       process.exit();
     }
-    sent = await send({ script, alerts, gapMs, waitMs: wait * MINUTE_MS }, caller(address, secret), sleep);
+    sent = await send({ script, alerts, gapMs, waitMs: wait * MINUTE_MS }, caller(address, secrets), sleep);
     writeFileSync(file, JSON.stringify(sent));
   }
 
