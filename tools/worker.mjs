@@ -36,5 +36,6 @@ if (isMain(import.meta.url)) {
   if (!command) throw new Error(`Usage: worker.mjs ${Object.keys(COMMANDS).join(" | ")}`);
   const [program, args] = command();
   const env = { ...process.env, ...buildEnvironment() };
-  process.exitCode = spawnSync(program, [...args, ...process.argv.slice(3)], { cwd: folder, env, stdio: "inherit" }).status ?? 1;
+  process.exitCode =
+    spawnSync(program, [...args, ...process.argv.slice(3)], { cwd: folder, env, stdio: "inherit" }).status ?? 1;
 }
