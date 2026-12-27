@@ -1,5 +1,6 @@
 # A plain Debian image with only mise and Git, so building it also proves `mise run setup` (TOOL-2).
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# The small stage holds what the documents need, so that their checks start quickly (CHK-7).
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS small
 
 ENV MISE_VERSION=2026.12.19 \
     MISE_SHA256=7fee46c8757c9f54917b913f79658f9861b0f9fe02034c415277c94a6958fcf9 \
@@ -7,7 +8,7 @@ ENV MISE_VERSION=2026.12.19 \
     MISE_TRUSTED_CONFIG_PATHS=/workspace
 
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends ca-certificates curl git \
+ && apt-get install -y -qq --no-install-recommends ca-certificates curl git libatomic1 \
  && curl -fsSLo /tmp/mise.tar.gz "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64.tar.gz" \
  && echo "${MISE_SHA256}  /tmp/mise.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/mise.tar.gz -C /usr/local --strip-components=1 \
@@ -16,5 +17,8 @@ RUN apt-get update -qq \
 
 WORKDIR /workspace
 COPY mise.toml mise.lock ./
+RUN mise install --locked node aqua:crate-ci/typos
+
+FROM small
 COPY tools/setup.sh tools/
 RUN mise run setup

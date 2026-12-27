@@ -25,47 +25,48 @@ const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
 /**
  * `files` limits a check to matching changes. Without it, the check always runs.
  * `slow` checks run only in CI. `packages` marks a check that uses the JavaScript packages.
+ * The `documents` group runs in a small container with only Git, Node.js and typos (CHK-7).
  * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
  * @type {Check[]}
  */
 export const CHECKS = [
-  { name: "rules", group: "lint", run: ["node", "tools/rules.mjs"], fix: "Correct each line listed above" },
+  { name: "rules", group: "documents", run: ["node", "tools/rules.mjs"], fix: "Correct each line listed above" },
   {
     name: "commits",
-    group: "lint",
+    group: "documents",
     run: ["node", "tools/commits.mjs"],
     fix: "Reword the commit: git commit --amend, or git rebase",
   },
   {
     name: "tools",
     group: "lint",
-    files: /^(mise\.|Cargo\.|crates\/)/,
+    files: /^(mise\.|Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json)/,
     run: ["node", "tools/doctor.mjs"],
     fix: "Run: mise run setup",
   },
   {
     name: "self-tests",
-    group: "lint",
+    group: "documents",
     files: /^(tools|\.github|docs)\/|^PROOFS\.md$/,
     run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"],
     fix: "Correct the script, not its test",
   },
-  { name: "spelling", group: "lint", run: ["typos"], fix: "Run: typos --write-changes" },
+  { name: "spelling", group: "documents", run: ["typos"], fix: "Run: typos --write-changes" },
   {
     name: "documents",
-    group: "lint",
+    group: "documents",
     run: ["node", "tools/documents.mjs"],
     fix: "Correct the link, code or command shown",
   },
   {
     name: "honesty",
-    group: "lint",
+    group: "documents",
     run: ["node", "tools/honesty.mjs"],
     fix: "Restore the test or give the reason. For the pull request's text, run: node tools/honesty.mjs list",
   },
   {
     name: "secrets",
-    group: "lint",
+    group: "documents",
     run: ["node", "tools/secrets.mjs"],
     fix: "Replace the secret where it was issued first. Then remove it from the commit",
   },
@@ -288,13 +289,16 @@ export const CHECKS = [
  * @param {Check} check
  * @param {string[]} changed
  */
-const applies = (check, changed) =>
-  !check.files || changed.some((file) => check.files?.test(file) || SHARED.test(file));
+const applies = (check, changed) => !check.files || changed.some((file) => check.files?.test(file));
 
 /** Groups that CI must run for these files. Changes to shared tooling run everything.
  * @param {string[]} changed */
 export const groupsFor = (changed) => [
-  ...new Set(CHECKS.filter((check) => applies(check, changed)).map((check) => check.group)),
+  ...new Set(
+    CHECKS.filter((check) => changed.some((file) => SHARED.test(file)) || applies(check, changed)).map(
+      (check) => check.group,
+    ),
+  ),
 ];
 
 /** The end of a long log, short enough that a whole failure stays within 40 lines.

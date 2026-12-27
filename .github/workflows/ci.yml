@@ -58,10 +58,12 @@ jobs:
         with:
           context: .
           file: .devcontainer/Dockerfile
+          target: ${{ matrix.group == 'documents' && 'small' || '' }}
           tags: bellrope-dev
           load: true
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The small stage alone would replace the cache of the whole container.
+          cache-to: ${{ matrix.group != 'documents' && 'type=gha,mode=max' || '' }}
       - name: Run the checks
         env:
           GROUP: ${{ matrix.group }}

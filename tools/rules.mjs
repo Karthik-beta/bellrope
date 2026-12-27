@@ -24,12 +24,16 @@ export function looseVersions(file, text) {
   return found;
 }
 
-/** Container images that are not pinned to a digest (TOOL-1).
+/** Container images that are not pinned to a digest (TOOL-1). An earlier stage of the same file needs none.
  * @param {string} file
  * @param {string} text */
 export const looseImages = (file, text) =>
   [...text.matchAll(/^FROM\s+(\S+)/gm)]
-    .filter(([, image]) => !/@sha256:[0-9a-f]{64}$/.test(image ?? ""))
+    .filter(
+      ({ 1: image = "", index }) =>
+        !/@sha256:[0-9a-f]{64}$/.test(image) &&
+        ![...text.slice(0, index).matchAll(/^FROM\s+\S+\s+AS\s+(\S+)/gim)].some(([, stage]) => stage === image),
+    )
     .map(([, image]) => `${file}: ${image} needs an exact sha256 digest`);
 
 /** @type {[string, RegExp][]} */
