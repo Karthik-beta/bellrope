@@ -2,7 +2,7 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{handle, wake};
+use bellrope_cloudflare::pager::{handle, report, wake};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status};
 use pocket::{now, Crash, Pocket};
 
@@ -15,13 +15,17 @@ fn plan(waits_ms: &[u64], return_after_ms: Option<u64>) -> Plan {
 
 fn receive(host: &Pocket, plan: &Plan) -> Result<Option<Alert>, Crash> {
     let now_ms = host.now_ms.get();
-    now(handle(host, Some(plan), Event::Received { now_ms }))
+    let alert = now(handle(host, Some(plan), Event::Received { now_ms }))?;
+    now(report(host))?;
+    Ok(alert)
 }
 
 fn answer(host: &Pocket, answer: Answer) -> Result<Option<Alert>, Crash> {
     let round = host.alert().map_or(0, |alert| alert.place.round);
     let now_ms = host.now_ms.get();
-    now(handle(host, None, Event::Answered { round, answer, now_ms }))
+    let alert = now(handle(host, None, Event::Answered { round, answer, now_ms }))?;
+    now(report(host))?;
+    Ok(alert)
 }
 
 /// Runs the program whenever its alarm is due, until `until_ms`. A crash starts it again, as Cloudflare does.
@@ -161,13 +165,14 @@ fn a_crash_after_any_change_loses_no_alert_and_skips_nobody() {
                 "crash after {changes} changes"
             );
             assert!(host.timers.borrow().is_empty(), "crash after {changes} changes");
+            assert_eq!(host.listed_ms.get(), None, "crash after {changes} changes");
         }
     }
 }
 
 #[test]
 fn a_crash_while_answering_keeps_the_alert_until_the_answer_is_repeated() {
-    for changes in 0..4 {
+    for changes in 0..5 {
         let host = Pocket::default();
         receive(&host, &plan(&[10, 10], Some(50))).unwrap();
         run(&host, 5);
@@ -195,5 +200,42 @@ fn a_timer_left_behind_by_an_alert_that_was_never_saved_goes_away() {
         assert_eq!((status(&host), steps(&host)), (None, vec![]));
         assert_eq!(*host.timers.borrow(), []);
         assert_eq!(host.alarm_ms.get(), None);
+    }
+}
+
+#[test]
+fn the_list_of_open_alerts_knows_when_each_one_is_due() {
+    let host = Pocket::default();
+    host.now_ms.set(100);
+    receive(&host, &plan(&[10], Some(50))).unwrap();
+    assert_eq!(host.listed_ms.get(), Some(100), "its message is due now");
+    run(&host, 101);
+    assert_eq!(host.listed_ms.get(), Some(110), "its step ends then");
+    answer(&host, Answer::Acknowledge).unwrap();
+    run(&host, 110);
+    assert_eq!(host.listed_ms.get(), Some(151), "it comes back then");
+    answer(&host, Answer::Resolve).unwrap();
+    run(&host, 200);
+    assert_eq!(host.listed_ms.get(), None);
+}
+
+/// The alarm is lost each time, and only the check each minute, which reads the list, is left (ENG-10).
+#[test]
+fn an_alert_whose_alarm_is_always_lost_still_reaches_everyone() {
+    for changes in 0..40 {
+        let host = Pocket::default();
+        receive(&host, &plan(&[10, 10], None)).unwrap();
+        host.changes_left.set(Some(changes));
+        while let Some(due_ms) = host.listed_ms.get() {
+            host.alarm_ms.set(None);
+            host.now_ms.set(due_ms.max(host.now_ms.get()) + 60);
+            if now(wake(&host)).is_err() {
+                host.changes_left.set(None);
+            }
+        }
+        let mut reached = steps(&host);
+        reached.dedup();
+        assert_eq!((reached, status(&host)), (vec![0, 1], Some(Status::Unanswered)));
+        assert!(host.last_messages.get() >= 1);
     }
 }

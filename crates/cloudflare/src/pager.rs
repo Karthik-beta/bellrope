@@ -28,6 +28,8 @@ pub trait Host {
     async fn timers(&self) -> Result<Vec<(u64, Timer)>, Self::Error>;
     /// Makes sure that [`wake`] runs at this time or earlier.
     async fn wake_by(&self, at_ms: u64) -> Result<(), Self::Error>;
+    /// Tells the list of open alerts when this one has something to do. `None` takes it off the list (KEEP-2).
+    async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
     /// Sends the message of a step, and says whether the channel took it.
     async fn contact(&self, place: Place) -> bool;
     /// Whether the last message to everyone is still due.
@@ -85,12 +87,43 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
 ///
 /// Returns the host's error. Nothing is lost, and the whole run can be repeated.
 pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
-    let now_ms = host.now_ms();
-    for (due_ms, timer) in host.timers().await? {
-        if due_ms <= now_ms {
-            handle(host, None, Event::Fired { timer, now_ms }).await?;
-        }
+    loop {
+        // First, because a run that comes late would otherwise time out a step whose message never went out.
+        send(host).await?;
+        // One at a time, because handling a timer can move the others.
+        let now_ms = host.now_ms();
+        let earliest = host.timers().await?.into_iter().min_by_key(|(due_ms, _)| *due_ms);
+        let Some((_, timer)) = earliest.filter(|(due_ms, _)| *due_ms <= now_ms) else {
+            break;
+        };
+        handle(host, None, Event::Fired { timer, now_ms }).await?;
     }
+    if host.last_message_due().await? {
+        host.send_last_message().await;
+        host.last_message_done().await?;
+    }
+    report(host).await
+}
+
+/// Brings the list of open alerts up to date, and returns when the alert has something to do.
+///
+/// "Accepted" may only be answered after this, so that a second mechanism knows the alert (KEEP-2).
+///
+/// # Errors
+///
+/// Returns the host's error. The list then still holds an earlier time, or the sender knows of the failure.
+pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    let next = if unsent(host).await?.is_some() || host.last_message_due().await? {
+        Some(host.now_ms())
+    } else {
+        host.timers().await?.into_iter().map(|(due_ms, _)| due_ms).min()
+    };
+    host.list_open(next).await?;
+    Ok(next)
+}
+
+/// Sends the message of the current step, if it is still to be sent.
+async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
     // A refused message leads to the next step at once (ENG-6), so this can send more than one.
     while let Some(place) = unsent(host).await? {
         let event = if host.contact(place).await {
@@ -101,11 +134,7 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         };
         handle(host, None, event).await?;
     }
-    if host.last_message_due().await? {
-        host.send_last_message().await;
-        host.last_message_done().await?;
-    }
-    Ok(host.timers().await?.into_iter().map(|(due_ms, _)| due_ms).min())
+    Ok(())
 }
 
 /// The step whose message the channel hasn't taken yet.

@@ -98,6 +98,28 @@ test("a resolved alert contacts nobody else, and its key can start again", async
   await call("POST", "over/resolve");
 });
 
+async function check(): Promise<void> {
+  assert.equal((await fetch(`${address()}/__scheduled?cron=*+*+*+*+*`)).status, 200);
+}
+
+test("the check each minute delivers an alert whose timers are lost, among a hundred with a damaged one", async () => {
+  // These never get an alarm, so only the check can move them.
+  const lost = Array.from({ length: 99 }, (_, at) => `lost-${at}`);
+  await Promise.all([...lost, "damaged-1"].map((id) => call("POST", id)));
+  await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"failed"')).catch(
+    () => undefined,
+  );
+  assert.equal(sent("lost-0").length, 0, "without the check, nothing happens");
+  const waiting = () => lost.filter((id) => !sent(id).some(({ unanswered }) => unanswered));
+  for (let runs = 0; runs < 60 && waiting().length > 0; runs += 1) {
+    await check();
+    await sleep(1000);
+  }
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual([...new Set(steps("lost-0"))].slice(0, 2), [0, 1]);
+  assert.match(output(), /"alert_id":"damaged-1","event":"check","step":"not woken"/);
+});
+
 test("a wrong secret, a wrong key and an unknown alert are refused", async () => {
   assert.equal((await call("POST", "secretless", "Bearer wrong"))[0], 401);
   assert.equal((await call("GET", "secretless"))[0], 404);
