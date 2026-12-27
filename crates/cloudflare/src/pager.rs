@@ -14,6 +14,9 @@ pub const KEEP_MS: u64 = 30 * 24 * 60 * 60_000;
 /// How long to wait before a run that failed is repeated.
 pub const RETRY_MS: u64 = 30_000;
 
+/// The most messages in one run. Cloudflare's free plan allows 50 requests in each, and a few are needed for the rest.
+pub const MOST_MESSAGES: u32 = 40;
+
 /// Everything the engine needs from the outside, for one alert.
 ///
 /// No change may be lost while a later one is kept, and nothing may leave the program before the changes
@@ -44,7 +47,8 @@ pub trait Host {
     async fn contact(&self, place: Place) -> bool;
     /// Until when the last message to everyone is tried. `None` means that it isn't due.
     async fn last_message_until(&self) -> Result<Option<u64>, Self::Error>;
-    /// Sends the last message to everyone, and says whether the channel took it.
+    /// Sends the last message to everyone who hasn't taken it yet, at most [`MOST_MESSAGES`] people. Says whether
+    /// everyone has it now.
     async fn send_last_message(&self) -> bool;
     /// Notes that the last message was sent or given up.
     async fn last_message_done(&self) -> Result<(), Self::Error>;
@@ -115,15 +119,19 @@ fn unused(round: u64) -> Alert {
 }
 
 /// Fires the timers that are due, sends what is still to be sent, and returns when to wake again. An alert
-/// that ended long enough ago is deleted.
+/// that ended long enough ago is deleted. A run that may send nothing more asks for another one at once.
 ///
 /// # Errors
 ///
 /// Returns the host's error. Nothing is lost, and the whole run can be repeated.
 pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    let mut left = MOST_MESSAGES;
     loop {
         // First, because a run that comes late would otherwise time out a step whose message never went out.
-        send(host).await?;
+        left = send(host, left).await?;
+        if left == 0 {
+            break;
+        }
         // One at a time, because handling a timer can move the others.
         let now_ms = host.now_ms();
         let earliest = host.timers().await?.into_iter().min_by_key(|(due_ms, _)| *due_ms);
@@ -132,10 +140,19 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         };
         handle(host, None, Event::Fired { timer, now_ms }).await?;
     }
+    let mut again = left == 0;
     if let Some(until_ms) = host.last_message_until().await? {
-        if host.send_last_message().await || host.now_ms() >= until_ms {
+        // It can go to as many people as one run can reach, so it gets a run of its own.
+        if left < MOST_MESSAGES {
+            again = true;
+        } else if host.send_last_message().await || host.now_ms() >= until_ms {
             host.last_message_done().await?;
         }
+    }
+    if again {
+        let now_ms = host.now_ms();
+        host.list_open(Some(now_ms)).await?;
+        return Ok(Some(now_ms));
     }
     let next = report(host).await?;
     if next.is_some() {
@@ -203,10 +220,15 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     Ok(next)
 }
 
-/// Sends the message of the current step, if it is still to be sent.
-async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
+/// Sends the message of the current step, if it is still to be sent. `left` is how many this run may send, and the
+/// result is how many it may send after this.
+async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
     // A refused message leads to the next step at once, until the plan repeats (ENG-6). So this can send several.
-    while let Some(place) = unsent(host).await? {
+    while left > 0 {
+        let Some(place) = unsent(host).await? else {
+            break;
+        };
+        left -= 1;
         let event = if host.contact(place).await {
             Event::Taken(place)
         } else {
@@ -215,7 +237,7 @@ async fn send<H: Host>(host: &H) -> Result<(), H::Error> {
         };
         handle(host, None, event).await?;
     }
-    Ok(())
+    Ok(left)
 }
 
 /// The step whose message the channel hasn't taken yet.

@@ -1,6 +1,8 @@
 //! Who may send, what a text may be, and how often one sender may start an alert (SEND-4 to SEND-6).
 
-use bellrope_cloudflare::senders::{find_sender, good_id, read_senders, read_text, same_secret, Allowance, TEXT_BYTES};
+use bellrope_cloudflare::senders::{
+    find_sender, good_id, is_owner, read_senders, read_text, same_secret, Allowance, TEXT_BYTES,
+};
 
 const OLD: &str = "made-up-old-secret-of-32-letters";
 const NEW: &str = "made-up-new-secret-of-32-letters";
@@ -104,4 +106,17 @@ fn trying_all_day_starts_no_more_than_the_limit() {
     let day = 1_000_000..1_000_000 + 24 * 60 * 60;
     let started = day.filter(|second| allowance.take(second * 1_000).is_ok()).count();
     assert_eq!(started, 600 + 24, "a day's share, and what was unused at the start");
+}
+
+#[test]
+fn only_the_owners_own_secret_makes_someone_the_owner() {
+    let [owner, sender] = ["o", "s"].map(|letter| letter.repeat(32));
+    let senders = format!("backup {sender}");
+    assert_eq!(is_owner(&owner, &owner, &senders), Ok(true));
+    for wrong in ["", &sender, &owner[1..]] {
+        assert_eq!(is_owner(wrong, &owner, &senders), Ok(false));
+    }
+    assert!(is_owner("", "", &senders).is_err());
+    assert!(is_owner(&owner[1..], &owner[1..], &senders).is_err());
+    assert!(is_owner(&sender, &sender, &senders).is_err());
 }

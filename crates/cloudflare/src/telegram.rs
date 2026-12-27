@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::saved::status_name;
+use crate::senders::{same_secret, SECRET_LENGTH};
 
 /// Telegram takes 4096 characters. Counted as UTF-16, which is never less than any other way to count them.
 const TEXT_LIMIT: usize = 4096;
@@ -257,16 +258,11 @@ pub fn reply(query: &str, outcome: Outcome) -> Call {
     }
 }
 
-/// Compares every byte, so the time taken does not show how much matched.
-fn same(left: &str, right: &str) -> bool {
-    left.len() == right.len() && left.bytes().zip(right.bytes()).fold(0, |all, (x, y)| all | (x ^ y)) == 0
-}
-
 /// Whether a request carries the secret agreed with Telegram, in `X-Telegram-Bot-Api-Secret-Token` (TEL-3).
-/// Without a secret, nothing is accepted.
+/// With a secret that is short enough to guess, nothing is accepted.
 #[must_use]
 pub fn from_telegram(header: Option<&str>, secret: &str) -> bool {
-    !secret.is_empty() && header.is_some_and(|header| same(header, secret))
+    secret.len() >= SECRET_LENGTH && header.is_some_and(|header| same_secret(header, secret))
 }
 
 /// Something that a person did in Telegram.
@@ -400,6 +396,6 @@ pub fn connect(waiting: &mut Vec<Invite>, text: &str, now_ms: u64) -> Option<Str
     let code = text.strip_prefix("/start").unwrap_or(text).trim().to_ascii_uppercase();
     let found = waiting
         .iter()
-        .position(|invite| now_ms < invite.expires_ms && same(&invite.code, &code))?;
+        .position(|invite| now_ms < invite.expires_ms && same_secret(&invite.code, &code))?;
     Some(waiting.swap_remove(found).person)
 }

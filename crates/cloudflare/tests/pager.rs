@@ -2,7 +2,7 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{handle, report, retry_at, wake, KEEP_MS, RETRY_MS};
+use bellrope_cloudflare::pager::{handle, report, retry_at, wake, KEEP_MS, MOST_MESSAGES, RETRY_MS};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use pocket::{now, Crash, Pocket};
 
@@ -133,6 +133,35 @@ fn the_last_message_is_tried_until_the_channel_takes_it() {
     host.refuses_last.set(false);
     run(&host, 100 * MINUTE);
     assert_eq!((host.last_messages.get(), host.listed_ms.get()), (3, None));
+}
+
+/// Cloudflare's free plan allows 50 requests in one run.
+#[test]
+fn a_run_that_sent_all_it_may_goes_on_in_the_next_one() {
+    let host = Pocket::default();
+    host.refuses.borrow_mut().extend(0..45);
+    receive(&host, &plan(&[1_000; 50], None)).unwrap();
+    assert_eq!(now(wake(&host)), Ok(Some(0)));
+    assert_eq!(host.messages.borrow().len(), MOST_MESSAGES as usize);
+    assert_eq!(host.listed_ms.get(), Some(0), "the check each minute knows of the rest");
+    assert_eq!(now(wake(&host)), Ok(Some(1_000)));
+    assert_eq!(steps(&host), (0..46).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_last_message_gets_a_run_of_its_own() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], None)).unwrap();
+    // The run comes so late that the step's message goes out and its time is over at once.
+    host.now_ms.set(50);
+    assert_eq!(now(wake(&host)), Ok(Some(50)));
+    assert_eq!((steps(&host), host.last_messages.get()), (vec![0], 0));
+    assert_eq!(
+        (status(&host), host.listed_ms.get()),
+        (Some(Status::Unanswered), Some(50))
+    );
+    assert_eq!(now(wake(&host)), Ok(Some(50 + KEEP_MS)));
+    assert_eq!((host.last_messages.get(), host.listed_ms.get()), (1, None));
 }
 
 #[test]

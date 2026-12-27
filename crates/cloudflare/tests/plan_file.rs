@@ -1,6 +1,6 @@
 //! A plan is read as it was written, and each rule refuses its broken example with the line and a reason (PLAN-1).
 
-use bellrope_cloudflare::plan_file::{read, PlanFile};
+use bellrope_cloudflare::plan_file::{good_name, name_at, read, PlanFile};
 use bellrope_core::engine::Plan;
 use std::process::Command;
 
@@ -152,4 +152,18 @@ fn the_check_before_a_deploy_fails_for_a_bad_file() {
     let (accepted, problems) = check("missing.txt");
     assert!(!accepted);
     assert!(problems.starts_with("missing.txt can't be read: "), "{problems}");
+}
+
+#[test]
+fn a_step_of_a_saved_plan_has_a_name_unless_none_were_saved() {
+    let names = ["alex", "sam"].map(String::from);
+    let found = [0, 1, 2, 5].map(|step| name_at(&names, step));
+    assert_eq!(found, [Some("alex"), Some("sam"), Some("alex"), Some("sam")]);
+    assert_eq!(name_at(&[], 0), None);
+}
+
+#[test]
+fn a_name_that_no_plan_can_have_is_not_good() {
+    assert!(["a", "alex-2"].iter().all(|name| good_name(name)));
+    assert!(["", "Alex", "al ex", "zoë"].iter().all(|name| !good_name(name)));
 }

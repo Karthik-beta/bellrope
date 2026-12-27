@@ -2,7 +2,7 @@
 
 /// The shortest secret that is accepted: 128 random bits, written as hexadecimal digits. Wrong guesses
 /// aren't limited, so a secret has to be too long to guess.
-const SECRET_LENGTH: usize = 32;
+pub const SECRET_LENGTH: usize = 32;
 /// The longest text, counted as Telegram counts. Its message holds 4,096, so 1,096 are left for the rest.
 const TEXT_LENGTH: usize = 3_000;
 /// No text within [`TEXT_LENGTH`] has more bytes, so nobody has to read further.
@@ -78,6 +78,21 @@ pub fn find_sender<'a>(senders: &'a [Sender], secret: &str) -> Option<&'a Sender
             found
         }
     })
+}
+
+/// Whether a request carries the owner's secret. Only the owner connects people, so it must differ from every sender's.
+///
+/// # Errors
+///
+/// Says what is wrong with `OWNER_SECRET`, without repeating it. Nobody is the owner then.
+pub fn is_owner(given: &str, owner: &str, senders: &str) -> Result<bool, &'static str> {
+    if owner.len() < SECRET_LENGTH {
+        return Err("it has fewer than 32 characters");
+    }
+    if read_senders(senders).is_ok_and(|senders| find_sender(&senders, owner).is_some()) {
+        return Err("it is also a sender's secret");
+    }
+    Ok(same_secret(given, owner))
 }
 
 /// The text of an alert, from the body of its request (SEND-5).

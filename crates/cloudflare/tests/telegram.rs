@@ -223,18 +223,15 @@ fn every_press_gets_a_reply_that_says_what_happened() {
 
 #[test]
 fn only_the_agreed_secret_is_accepted() {
-    assert!(from_telegram(Some("made-up_secret"), "made-up_secret"));
-    for header in [
-        None,
-        Some(""),
-        Some("made-up_secreT"),
-        Some("made-up"),
-        Some("made-up_secret1"),
-    ] {
-        assert!(!from_telegram(header, "made-up_secret"));
+    let agreed = &"s".repeat(32);
+    assert!(from_telegram(Some(agreed), agreed));
+    for wrong in [&"S".repeat(32), &agreed[1..], &"s".repeat(33), ""] {
+        assert!(!from_telegram(Some(wrong), agreed));
     }
-    assert!(!from_telegram(Some(""), ""));
-    assert!(!from_telegram(None, ""));
+    assert!(!from_telegram(None, agreed));
+    for short in ["", &agreed[1..]] {
+        assert!(!from_telegram(Some(short), short), "a secret that can be guessed");
+    }
 }
 
 #[test]
