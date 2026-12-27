@@ -25,6 +25,10 @@ pub struct Memory {
     pub log: RefCell<Vec<(String, Entry)>>,
     /// How many more changes succeed before the program crashes. `None` never crashes.
     pub changes_left: Cell<Option<u32>>,
+    /// An alert that can't be saved, however often it is tried.
+    pub broken: RefCell<Option<String>>,
+    /// The alerts whose timers failed.
+    pub failures: RefCell<Vec<String>>,
 }
 
 impl Memory {
@@ -51,6 +55,9 @@ impl Host for Memory {
     }
 
     async fn save(&self, id: &str, alert: Alert) -> Result<(), Crash> {
+        if self.broken.borrow().as_deref() == Some(id) {
+            return Err(Crash);
+        }
         self.change()?;
         self.alerts.borrow_mut().insert(id.to_owned(), alert);
         Ok(())
@@ -74,6 +81,10 @@ impl Host for Memory {
 
     fn record(&self, id: &str, entry: Entry, _alert: Option<Alert>) {
         self.log.borrow_mut().push((id.to_owned(), entry));
+    }
+
+    fn failed(&self, id: &str, _error: &Crash) {
+        self.failures.borrow_mut().push(id.to_owned());
     }
 }
 

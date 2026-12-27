@@ -78,6 +78,26 @@ fn a_crash_at_any_point_loses_no_alert_and_counts_none_twice() {
 }
 
 #[test]
+fn an_alert_that_keeps_failing_holds_up_no_other_and_is_tried_again() {
+    let host = Memory::default();
+    for id in ["a", "b"] {
+        assert!(receive(&host, id).is_ok());
+    }
+    host.broken.replace(Some("a".into()));
+    for tries in 1..=8 {
+        host.now_ms.set(tries * TIMER_MS);
+        assert_eq!(now(fire_timers(&host)), Ok(Some((tries + 1) * TIMER_MS)));
+    }
+    assert!(host.alerts.borrow()["b"].counted);
+    assert!(!host.alerts.borrow()["a"].counted);
+    assert_eq!(*host.failures.borrow(), ["a"; 8]);
+    host.broken.replace(None);
+    host.now_ms.set(9 * TIMER_MS);
+    assert_eq!(now(fire_timers(&host)), Ok(None));
+    assert_eq!(host.alerts.borrow()["a"].count, 1);
+}
+
+#[test]
 fn replaying_the_same_events_gives_the_same_states_and_actions() {
     let events = [
         Event::TimerFired,

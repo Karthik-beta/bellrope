@@ -111,6 +111,11 @@ pub fn next_count(count: u32, limit: u32) -> (next: u32)
     }
 }
 
+/// When the timer of an alert fires: after the wait, or at the end of time.
+pub open spec fn due(now_ms: u64) -> u64 {
+    if now_ms + TIMER_MS > u64::MAX { u64::MAX } else { (now_ms + TIMER_MS) as u64 }
+}
+
 /// Decides what follows from an event. It never performs an action itself.
 #[must_use]
 pub fn decide(saved: Option<Alert>, event: Event) -> (decision: Decision)
@@ -123,22 +128,30 @@ pub fn decide(saved: Option<Alert>, event: Event) -> (decision: Decision)
         event is Received && saved is Some ==> decision.alert == saved && decision.actions@.len() == 0,
         // For a new alert, the timer is set before the alert is saved. A crash in between leaves a
         // timer with nothing to do, never a saved alert without a timer.
-        event is Received && saved is None ==> decision.actions@.len() == 3
-            && decision.actions@[0] is SetTimer
-            && decision.actions@[1] == (Action::Save { alert: decision.alert->0 }),
+        event is Received && saved is None ==> {
+            &&& decision.alert == Some(Alert { count: 0, counted: false })
+            &&& decision.actions@ == seq![
+                Action::SetTimer { due_ms: due(event->now_ms) },
+                Action::Save { alert: decision.alert->0 },
+                Action::Record { entry: Entry::Saved },
+            ]
+        },
         // A timer marks its alert as counted, and saves that.
         event is TimerFired && saved is Some && !saved->0.counted ==> {
             &&& decision.alert->0.counted
             &&& decision.alert->0.count <= COUNT_LIMIT
             &&& saved->0.count < COUNT_LIMIT ==> decision.alert->0.count == saved->0.count + 1
-            &&& decision.actions@.len() == 2
-            &&& decision.actions@[0] == (Action::Save { alert: decision.alert->0 })
+            &&& decision.actions@ == seq![
+                Action::Save { alert: decision.alert->0 },
+                Action::Record { entry: Entry::Counted },
+            ]
         },
         // A repeated timer changes nothing, and saves nothing.
         event is TimerFired && saved is Some && saved->0.counted ==> decision.alert == saved
             && decision.actions@ == seq![Action::Record { entry: Entry::Repeated }],
         // A timer without an alert does not create one.
-        event is TimerFired && saved is None ==> decision.alert is None,
+        event is TimerFired && saved is None ==> decision.alert is None
+            && decision.actions@ == seq![Action::Record { entry: Entry::Unknown }],
 {
     let mut actions = Vec::new();
     let alert = match (event, saved) {
