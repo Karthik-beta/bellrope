@@ -1,8 +1,8 @@
 # Status
 
-**Now:** milestones 1 to 4 are merged. Milestones 5 and 6 are built, except for the parts below that wait.
+**Now:** milestones 1 to 6 are built, except for the parts below that wait for the maintainer.
 
-**Next:** finish what waits, then the exit check and the end-of-phase review (milestone 7).
+**Next:** the exit check and the end-of-phase review (milestone 7).
 
 ## Waiting for the maintainer
 
@@ -17,6 +17,7 @@
 
 ## For the next session
 
+- An agent can't merge here (AGT-4). The maintainer merges, and opens protected files for one session with `BELLROPE_UNLOCK=1`.
 - The dev container needs about five minutes to build when its tools changed, and about one minute otherwise.
 - `cargo fmt` doesn't format code inside `verus!` blocks. `verusfmt` would, and isn't in the approved list.
 - The wait for new releases covers crates and npm packages, not the tools in `mise.toml`.

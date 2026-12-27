@@ -1,0 +1,14 @@
+{
+  "rust": {
+    "command": "mise",
+    "args": ["exec", "--", "rust-analyzer"],
+    "extensionToLanguage": { ".rs": "rust" },
+    "initializationOptions": { "checkOnSave": false },
+    "requestTimeout": 180000
+  },
+  "typescript": {
+    "command": "mise",
+    "args": ["exec", "--", "pnpm", "--silent", "exec", "tsc", "--lsp", "--stdio"],
+    "extensionToLanguage": { ".ts": "typescript", ".mjs": "javascript" }
+  }
+}

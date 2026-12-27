@@ -103,6 +103,14 @@ export const CASES = [
     expect: /fail|AssertionError/i,
   },
   {
+    rule: "AGT-4 open guard",
+    check: "self-tests",
+    file: "tools/guard.mjs",
+    find: "Only the maintainer merges",
+    put: "",
+    expect: /gh pr merge/,
+  },
+  {
     rule: "DOC-6 misspelling",
     check: "spelling",
     file: "README.md",

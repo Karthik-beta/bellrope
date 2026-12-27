@@ -1,0 +1,11 @@
+{
+  "name": "bellrope",
+  "owner": { "name": "Bellrope contributors" },
+  "plugins": [
+    {
+      "name": "navigation",
+      "source": "./navigation",
+      "description": "Jump to definitions and uses in Rust and TypeScript"
+    }
+  ]
+}

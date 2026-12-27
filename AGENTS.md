@@ -37,6 +37,8 @@ Ask one question, with options and your recommendation, only when the answer cha
 4. Open a small pull request that links its issue and shows the change running. More than 400 changed lines need a reason. CI runs the full check, and only that result counts.
 5. If CI fails on a finished change, repair it once. If it fails again, stop and report.
 
+An agent's session can't edit protected paths. The maintainer opens them by starting it with `BELLROPE_UNLOCK=1`.
+
 ## Never
 
 - Weaken a check, a contract or a test to make it pass.
