@@ -204,7 +204,7 @@ test("a proof over budget and a lost proof are found", () => {
 test("mutation testing sees the core as ordinary Rust", () => {
   const plain = withoutProofs(read("crates/core/src/lib.rs"));
   assert.match(plain, /pub fn next_count\(count: u32, limit: u32\) -> u32\n\{/);
-  assert.doesNotMatch(plain, /verus!|ensures|==>/);
+  assert.doesNotMatch(plain, /verus!|ensures|==>|spec fn/);
 });
 
 test("a removed or skipped test needs a reason", () => {
@@ -223,7 +223,8 @@ test("protected paths and changed contracts must be named", () => {
   const core = read("crates/core/src/lib.rs");
   assert.deepEqual(changedContracts(core, core), []);
   assert.deepEqual(changedContracts(core, core.replace("next <= limit,", "")), ["next_count"]);
-  assert.deepEqual(changedContracts(core, core.replace("decision.alert is None,", "true,")), ["decide"]);
+  assert.deepEqual(changedContracts(core, core.replace("decision.alert is None", "true")), ["decide"]);
+  assert.deepEqual(changedContracts(core, core.replace("{ u64::MAX } else", "{ 0 } else")), ["due"]);
   assert.deepEqual(changedContracts(core, core.replace("count.saturating_add(1)", "count")), []);
   assert.equal(unmentioned("Changes tools/ only", ["tools/", "spec/"], ["decide"]).length, 2);
 });
