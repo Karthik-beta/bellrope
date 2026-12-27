@@ -13,5 +13,5 @@ Follow these without asking. When the maintainer corrects a guess, add the answe
 | Tests | The name is a sentence that states the rule: `a_repeated_timer_changes_nothing` |
 | Random tests | A seed decides everything, and a failure prints it |
 | Comments | Say why, not what. Cite a code such as ARC-5 when it explains the reason |
-| Scripts | Plain `.mjs` files that run on Node.js without a build, with types in comments |
+| Scripts | Plain `.mjs` files that run on Node.js without a build, with types in comments. `BELLROPE_TYPES=official` checks them with the official compiler |
 | Documents | Follow the [style guide](style.md) |
