@@ -9,6 +9,23 @@ use bellrope_core::engine::{decide, Action, Alert, Entry, Event, Place, Plan, Ti
 pub const LAST_MESSAGE_FOR_MS: u64 = 60 * 60_000;
 /// The time between two tries. Each one costs stored rows, so it isn't shorter.
 pub const LAST_MESSAGE_EVERY_MS: u64 = 5 * 60_000;
+/// How late an alarm is when it counts as lost.
+const LOST_MS: u64 = 60_000;
+
+/// The time to set the alarm to, so that it runs by `at_ms`. `None` means that the one in `set_ms` is soon enough.
+///
+/// Never now, because an alarm often runs in the very millisecond it was set for. Setting that time again while it
+/// runs changes nothing for Cloudflare, which then sees the alarm as done. It would stay stored, and never run.
+#[must_use]
+pub fn alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
+    let soonest = now_ms.saturating_add(1);
+    match set_ms {
+        // Whatever it was for is late, so it doesn't wait for `at_ms`.
+        Some(set_ms) if set_ms.saturating_add(LOST_MS) < now_ms => Some(soonest),
+        Some(set_ms) if set_ms <= at_ms => None,
+        _ => Some(at_ms.max(soonest)),
+    }
+}
 
 /// Everything the engine needs from the outside, for one alert.
 ///

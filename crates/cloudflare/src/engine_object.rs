@@ -1,7 +1,8 @@
 //! One engine alert in its own Durable Object, with its storage, its alarm and its channel.
 
 use crate::open_alerts;
-use crate::pager::{handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
+use crate::pager::{alarm_at, handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
+use crate::plan_file;
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::collections::BTreeMap;
@@ -54,9 +55,17 @@ impl Pager {
         match (request.method(), wish) {
             (Method::Get, "") => return host.describe().await,
             (Method::Post, "") => {
-                let plan = plan(&self.env)?;
+                let plan = match plan(&self.env) {
+                    Ok(plan) => Some(plan),
+                    // An open alert goes on with the plan it started with (PLAN-2), so its key still joins it (SEND-2).
+                    Err(_) if matches!(host.load().await?, Some((alert, _)) if alert.status == Status::Open) => None,
+                    Err(error) => {
+                        host.log("bad plan", &error);
+                        return Response::error(format!("the plan is wrong, so nothing was accepted: {error}"), 500);
+                    }
+                };
                 let now_ms = host.now_ms();
-                handle(&host, Some(&plan), Event::Received { now_ms }).await?;
+                handle(&host, plan.as_ref(), Event::Received { now_ms }).await?;
             }
             (Method::Post, "resolve") => {
                 if let Some((alert, _)) = host.load().await? {
@@ -113,16 +122,14 @@ impl DurableObject for Pager {
     }
 }
 
-/// The waits of the plan. shortcut: the same for every alert and without people, until plans are files (PLAN-1).
-fn plan(env: &Env) -> Result<Plan> {
-    let waits = env.var("PLAN_WAITS_MS")?.to_string();
-    let waits_ms = waits.split(',').map(|wait| wait.trim().parse::<u32>().map(u64::from));
-    let waits_ms = waits_ms.collect::<std::result::Result<Vec<_>, _>>();
-    Ok(Plan {
-        waits_ms: waits_ms.map_err(|error| Error::RustError(format!("PLAN_WAITS_MS: {error}")))?,
-        steps_per_pass: 0,
-        return_after_ms: None,
-    })
+/// The plan that was deployed with this version. The error lists every problem, without any names (PLAN-1).
+fn plan(env: &Env) -> std::result::Result<Plan, String> {
+    let text = env.var("PLAN").map_err(|error| error.to_string())?.to_string();
+    let file = plan_file::read(&text).map_err(|problems| {
+        let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
+        problems.join("; ")
+    })?;
+    Ok(file.plan)
 }
 
 /// A stored number, if it is a whole one that JavaScript keeps exactly.
@@ -273,8 +280,9 @@ impl Host for CloudflareHost<'_> {
             return Ok(());
         }
         let set = self.storage.get_alarm().await?.and_then(|set| u64::try_from(set).ok());
-        if set.is_none_or(|set| at_ms < set) {
-            let wait = Duration::from_millis(at_ms.saturating_sub(self.now_ms()));
+        let now_ms = self.now_ms();
+        if let Some(at_ms) = alarm_at(set, at_ms, now_ms) {
+            let wait = Duration::from_millis(at_ms.saturating_sub(now_ms));
             self.storage.set_alarm(wait).await?;
         }
         Ok(())
