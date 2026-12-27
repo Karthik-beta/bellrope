@@ -48,6 +48,15 @@ run = "node tools/check.mjs fast"
 description = "Run one check by its name: mise run check:one -- unit"
 run = "node tools/check.mjs only"
 
+[tasks."check:deep"]
+description = "Mutation tests and a long simulation, as run every night. CI also fuzzes every night (CHK-3)"
+run = ["node tools/check.mjs only mutants", { task = "simulate" }]
+
+[tasks.simulate]
+description = "Simulate 100,000 histories instead of the usual 500"
+env = { BELLROPE_SEEDS = "100000" }
+run = "cargo nextest run --locked --release -p bellrope-cloudflare --test simulation"
+
 [tasks.prove]
 description = "Prove the core, without proving Verus's own library again"
 run = "node tools/proofs.mjs --quick"
