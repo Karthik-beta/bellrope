@@ -1,4 +1,5 @@
-// The journey of one fake alert, with a crash possible after every change to storage.
+// The journey of one fake alert. A crash can come before the alert is saved, and before its timer is removed.
+// A crash between saving and answering is covered by crates/cloudflare/tests/simulation.rs.
 // The Rust code replays these steps in crates/cloudflare/tests/model.rs.
 module alert {
   /// Whether the sender was told that the alert is safe.

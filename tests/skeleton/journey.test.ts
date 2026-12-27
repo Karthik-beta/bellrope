@@ -59,6 +59,15 @@ test("an alert survives a forced restart and is counted once, even when its time
   assert.ok(entries("normal").every(({ version }) => version));
 });
 
+test("an alert that keeps failing holds up no other", async () => {
+  await call("POST", "broken-1");
+  await sleep(100);
+  await call("POST", "after-broken");
+  await untilCounted("after-broken");
+  assert.deepEqual(await call("GET", "broken-1"), [200, '{"count":0,"counted":false}']);
+  assert.ok(entries("broken-1").some(({ step }) => step === "failed"));
+});
+
 test("no log holds the secret", () => {
   assert.ok(!output().includes(secret));
 });
