@@ -654,7 +654,7 @@ agent ── POST with a secret ──▶ Worker ──▶ one object for each a
 
 Not chosen: trying the same message a few times before calling it refused, and leaving it as it was.
 
-The last message to everyone is also tried again until Telegram takes it, for up to an hour. That belongs to milestone 11 too.
+The last message to everyone is also tried again every five minutes until Telegram takes it, for up to an hour. That belongs to milestone 11 too.
 
 ### Limits to respect
 

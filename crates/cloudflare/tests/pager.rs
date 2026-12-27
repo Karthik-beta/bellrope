@@ -115,6 +115,38 @@ fn a_channel_that_refuses_everything_takes_as_long_as_the_plan_waits() {
 }
 
 #[test]
+fn the_last_message_is_tried_until_the_channel_takes_it() {
+    const MINUTE: u64 = 60_000;
+    let host = Pocket::default();
+    host.refuses_last.set(true);
+    receive(&host, &plan(&[10], None)).unwrap();
+    run(&host, 10);
+    assert_eq!((status(&host), host.last_messages.get()), (Some(Status::Unanswered), 1));
+    assert_eq!(
+        host.listed_ms.get(),
+        Some(10 + 5 * MINUTE),
+        "the check each minute knows of it"
+    );
+    run(&host, 9 * MINUTE);
+    assert_eq!(host.last_messages.get(), 2);
+    host.refuses_last.set(false);
+    run(&host, 100 * MINUTE);
+    assert_eq!((host.last_messages.get(), host.listed_ms.get()), (3, None));
+}
+
+#[test]
+fn the_last_message_is_given_up_after_an_hour() {
+    const HOUR: u64 = 60 * 60_000;
+    let host = Pocket::default();
+    host.refuses_last.set(true);
+    receive(&host, &plan(&[10], None)).unwrap();
+    run(&host, HOUR + 9);
+    assert_eq!((host.last_messages.get(), host.listed_ms.get()), (12, Some(HOUR + 10)));
+    run(&host, 9 * HOUR);
+    assert_eq!((host.last_messages.get(), host.listed_ms.get()), (13, None));
+}
+
+#[test]
 fn after_an_answer_nobody_else_is_contacted() {
     for reply in [Answer::Acknowledge, Answer::Resolve] {
         let host = Pocket::default();

@@ -6,7 +6,7 @@ use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 const PLACE: Place = Place { round: 7, step: 2 };
 
 fn saved(status: Status, flags: [bool; 4], return_after_ms: Option<u64>) -> Saved {
-    let [sent, returns, last_message_due, refused] = flags;
+    let [sent, returns, due, refused] = flags;
     Saved {
         alert: Alert {
             status,
@@ -20,7 +20,7 @@ fn saved(status: Status, flags: [bool; 4], return_after_ms: Option<u64>) -> Save
             steps_per_pass: 3,
             return_after_ms,
         },
-        last_message_due,
+        last_message_until_ms: due.then_some(80),
         lines: 9,
     }
 }
@@ -59,7 +59,7 @@ fn a_damaged_alert_is_noticed() {
     let good = saved(Status::Open, [true, false, false, false], None).write();
     // Each of these fields has values that nothing writes: version, status, step, the yes-or-no ones and
     // the length of a pass.
-    for field in [0, 1, 3, 4, 5, 6, 8, 10, 11] {
+    for field in [0, 1, 3, 4, 5, 8, 10, 11] {
         let mut damaged = good.clone();
         damaged[field] = u64::MAX;
         assert_eq!(Saved::read(&damaged), None, "field {field}");

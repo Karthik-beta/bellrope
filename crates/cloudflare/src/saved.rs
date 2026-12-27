@@ -23,8 +23,8 @@ pub struct Saved {
     pub alert: Alert,
     /// The plan it started with.
     pub plan: Plan,
-    /// Whether the last message to everyone is still to be sent.
-    pub last_message_due: bool,
+    /// Until when the last message to everyone is tried, if it is still to be sent. Stored as zero if not.
+    pub last_message_until_ms: Option<u64>,
     /// How many lines its history has.
     pub lines: u64,
 }
@@ -42,7 +42,7 @@ impl Saved {
             alert.place.step.into(),
             alert.sent.into(),
             alert.returns.into(),
-            self.last_message_due.into(),
+            self.last_message_until_ms.unwrap_or(0),
             self.lines,
             plan.return_after_ms.is_some().into(),
             plan.return_after_ms.unwrap_or(0),
@@ -57,7 +57,8 @@ impl Saved {
     #[must_use]
     pub fn read(numbers: &[u64]) -> Option<Self> {
         let (fields, waits_ms) = numbers.split_first_chunk::<12>()?;
-        let [version, status, round, step, sent, returns, due, lines, has_return, return_ms, refused, pass] = *fields;
+        let [version, status, round, step, sent, returns, until_ms, lines, has_return, return_ms, refused, pass] =
+            *fields;
         if version != VERSION {
             return None;
         }
@@ -74,7 +75,7 @@ impl Saved {
                 steps_per_pass: u32::try_from(pass).ok()?,
                 return_after_ms: flag(has_return)?.then_some(return_ms),
             },
-            last_message_due: flag(due)?,
+            last_message_until_ms: (until_ms > 0).then_some(until_ms),
             lines,
         })
     }
