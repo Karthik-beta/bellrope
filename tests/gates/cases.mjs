@@ -68,7 +68,7 @@ export const CASES = [
     rule: "BDG-4 untested code",
     check: "coverage",
     file: CORE,
-    add: `/// Never runs.\npub fn never(a: u8) -> u8 {\n    match a {\n${Array.from({ length: 60 }, (_, at) => `        ${at} => {\n            ${at + 1}\n        }`).join("\n")}\n        _ => 0,\n    }\n}`,
+    add: `/// Never runs.\npub fn never(a: u16) -> u16 {\n    match a {\n${Array.from({ length: 600 }, (_, at) => `        ${at} => {\n            ${at + 1}\n        }`).join("\n")}\n        _ => 0,\n    }\n}`,
     expect: /never|lib\.rs/,
   },
   {
@@ -425,8 +425,8 @@ export const CASES = [
     rule: "PRF-5 lost proof",
     check: "proof",
     file: "budgets.json",
-    find: '"minimumVerified": 23',
-    put: '"minimumVerified": 24',
+    find: '"minimumVerified": 69',
+    put: '"minimumVerified": 70',
     expect: /fewer than/,
   },
   {
