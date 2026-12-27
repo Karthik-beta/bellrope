@@ -106,8 +106,8 @@ pub fn read_text(body: Vec<u8>) -> Result<String, (u16, String)> {
 /// How many alerts a sender can still start. A new one allows an hour's share at once.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Allowance {
-    /// When everything that was used has come back.
-    full_ms: u64,
+    /// When everything that was used has come back. This is all that has to be saved.
+    pub full_ms: u64,
 }
 
 impl Allowance {

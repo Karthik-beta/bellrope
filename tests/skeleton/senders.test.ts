@@ -8,7 +8,7 @@ type State = { status: string; round: number; text: string };
 const [old, replacement, other, busy] = senders.map(({ secret }) => secret) as [string, string, string, string];
 const text = 'The made-up disk "D:\\" is full \u{1f514}\n';
 // Nothing takes the messages, and the plan is long enough to stay open.
-const vars = ["CHANNEL_URL:http://127.0.0.1:9", "PLAN_WAITS_MS:600000"];
+const vars = ["CHANNEL_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
 
 const send = (method: string, path: string, secret: string, body: BodyInit | null = null): Promise<Response> =>
   fetch(`${address()}/pager/${path}`, {
@@ -81,6 +81,9 @@ test("a sender over its limit waits, can still read and resolve, and stops no ot
   assert.equal((await state(await send("GET", accepted, busy))).status, "open");
   assert.equal((await state(await send("POST", `${accepted}/resolve`, busy))).status, "resolved");
   assert.equal((await send("POST", "calm", other, text)).status, 200);
+  await kill();
+  await start(vars);
+  assert.equal((await send("POST", "busy-later", busy, text)).status, 429, "a restart doesn't forget the count");
 });
 
 test("a secret is replaced without stopping the other sender, and a malformed list refuses everyone", async () => {

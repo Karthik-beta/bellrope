@@ -2,9 +2,13 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { planVariable } from "../../tools/worker.mjs";
 import { address, clean, kill, output, senders, start } from "./runtime.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
@@ -22,15 +26,24 @@ const channel = createServer((request, response) => {
   });
 });
 let vars: string[] = [];
+const plans = mkdtempSync(join(tmpdir(), "bellrope-plan-"));
+
+function planFile(name: string, text: string): string {
+  const file = join(plans, name);
+  writeFileSync(file, text);
+  return file;
+}
 
 before(async () => {
   await once(channel.listen(0, "127.0.0.1"), "listening");
   const { port } = channel.address() as AddressInfo;
-  vars = ["PLAN_WAITS_MS:4000,4000", `CHANNEL_URL:http://127.0.0.1:${port}`];
+  const plan = planVariable(planFile("good.txt", "# Made-up people\nstep alex 10s\nstep sam 10s # the last one\n"));
+  vars = [plan, `CHANNEL_URL:http://127.0.0.1:${port}`];
   await start(vars);
 });
 after(async () => {
   await clean();
+  rmSync(plans, { recursive: true });
   channel.close();
 });
 
@@ -89,7 +102,7 @@ test("a refused message leads to the next step at once", async () => {
   const state = await until("refused", ({ history }) => history.length > 2);
   assert.deepEqual(events(state), ["opened 0", "refused 0", "taken 1"]);
   const [opened, , taken] = state.history;
-  assert.ok((taken?.at_ms ?? Infinity) - (opened?.at_ms ?? 0) < 4000, "nobody waited for the timer");
+  assert.ok((taken?.at_ms ?? Infinity) - (opened?.at_ms ?? 0) < 10_000, "nobody waited for the timer");
   await call("POST", "refused/resolve");
 });
 
@@ -97,7 +110,7 @@ test("a resolved alert contacts nobody else, and its key can start again", async
   await call("POST", "over");
   await until("over", ({ history }) => history.length > 1);
   assert.equal((await call("POST", "over/resolve"))[1].status, "resolved");
-  await sleep(5000);
+  await sleep(11_000);
   assert.deepEqual(steps("over"), [0]);
   assert.equal((await call("POST", "over"))[1].round, 1);
   await call("POST", "over/resolve");
@@ -131,4 +144,35 @@ test("a wrong secret, a wrong key and an unknown alert are refused", async () =>
   assert.equal((await call("POST", "not_allowed"))[0], 400);
   assert.equal((await call("DELETE", "busy"))[0], 405);
   assert.ok(senders.every(({ secret }) => !output().includes(secret)));
+});
+
+test("a bad plan can't be deployed", () => {
+  assert.throws(() => planVariable(planFile("bad.txt", "step alex 10s\nstep Sam 10s\n")), /can't be used/);
+});
+
+// The last test, because it leaves the bad plan behind.
+test("a bad plan refuses new alerts with the line, and an open alert goes on with its own plan", async () => {
+  await call("POST", "kept");
+  await until("kept", ({ history }) => history.length > 1);
+  await kill();
+  await start(["PLAN:step alex 10s\nstep Sam 10s\nrepeat 9", ...vars.slice(1)]);
+  // First, because its second step lasts only ten seconds.
+  const [status, state] = await call("POST", "kept");
+  assert.deepEqual([status, state.status, state.round], [200, "open", 0]);
+  const reply = await fetch(`${address()}/pager/new`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${senders[0]?.secret ?? ""}` },
+    body: "A made-up alert",
+  });
+  assert.equal(reply.status, 500);
+  assert.match(await reply.text(), /the plan is wrong, so nothing was accepted: line 2: a name has .*; line 3: /);
+  assert.equal((await call("GET", "new"))[0], 404);
+  assert.match(output(), /"alert_id":"new","event":"pager","step":"bad plan","error":"line 2: /);
+  assert.deepEqual(events(await until("kept", ended)), [
+    "opened 0",
+    "taken 0",
+    "timed out 0",
+    "taken 1",
+    "timed out 1",
+  ]);
 });

@@ -5,6 +5,7 @@
 
 pub mod journey;
 pub mod pager;
+pub mod plan_file;
 pub mod saved;
 pub mod senders;
 

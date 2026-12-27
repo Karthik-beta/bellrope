@@ -14,6 +14,7 @@ Bellrope will be an open-source on-call pager. Phase 0, the workshop, is closed.
 | How to do a common job, and when it is done         | [docs/guides/recipes.md](docs/guides/recipes.md)                                                                                                       |
 | Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md)                                                                                                       |
 | How to send an alert to the skeleton                | [docs/guides/skeleton.md](docs/guides/skeleton.md)                                                                                                     |
+| How to write the plan: who is contacted, and when | [docs/guides/plan.md](docs/guides/plan.md) |
 | What is proven, assumed and only tested             | [PROOFS.md](PROOFS.md)                                                                                                                                 |
 | What the first version must do | [docs/first-version.md](docs/first-version.md) |
 | What the engine promises, and the choices made | [docs/engine.md](docs/engine.md) |

@@ -1,8 +1,7 @@
 //! What a sender's request goes through before it reaches its alert, and the count of each sender's alerts.
 
-use crate::engine_object::{post, route};
+use crate::engine_object::{number, post, route, to_store};
 use crate::senders::{find_sender, read_senders, read_text, Allowance, TEXT_BYTES};
-use std::cell::Cell;
 use worker::js_sys::{Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
 use worker::wasm_bindgen_futures::JsFuture;
@@ -75,28 +74,28 @@ async fn body(request: &Request) -> Result<Vec<u8>> {
 }
 
 /// Counts the alerts that one sender starts. Its name is the sender's, so an old and a new secret share it.
-///
-/// shortcut: the count is only in memory, because storing it would cost rows. Cloudflare drops it after about
-/// ten seconds without a request, and with each new version, and the sender then has an hour's share again.
-/// So it stops a sender that sends without a pause, and not one that waits between bursts. Store the count
-/// if milestone 13 shows that a row for each start is affordable.
+/// Storing it costs one row for each start, and keeps the limit when Cloudflare drops the object from memory.
 #[durable_object]
 pub struct SenderCount {
-    allowance: Cell<Allowance>,
+    state: State,
 }
 
 impl DurableObject for SenderCount {
-    fn new(_state: State, _env: Env) -> Self {
-        Self {
-            allowance: Cell::default(),
-        }
+    fn new(state: State, _env: Env) -> Self {
+        Self { state }
     }
 
-    #[expect(clippy::unused_async_trait_impl, reason = "the trait asks for it")]
+    // Cloudflare delivers no other request while this one waits for storage, so none is counted twice or missed.
     async fn fetch(&self, _request: Request) -> Result<Response> {
-        let mut allowance = self.allowance.get();
+        let storage = self.state.storage();
+        // A count that can't be read must not stop an alert, so it starts again.
+        let saved = storage.get::<f64>("full_ms").await.ok().flatten();
+        let full_ms = saved.and_then(|saved| number(&saved.into())).unwrap_or_default();
+        let mut allowance = Allowance { full_ms };
         let taken = allowance.take(Date::now().as_millis());
-        self.allowance.set(allowance);
+        if taken.is_ok() {
+            storage.put_raw("full_ms", to_store(allowance.full_ms)?).await?;
+        }
         let Err(wait_ms) = taken else {
             return Response::ok("");
         };

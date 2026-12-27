@@ -2,6 +2,7 @@
 
 use crate::open_alerts;
 use crate::pager::{handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
+use crate::plan_file;
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::time::Duration;
@@ -56,10 +57,18 @@ impl Pager {
         match (request.method(), wish) {
             (Method::Get, "") => return host.describe().await,
             (Method::Post, "") => {
-                let plan = plan(&self.env)?;
                 host.text = Some(request.text().await?);
+                let plan = match plan(&self.env) {
+                    Ok(plan) => Some(plan),
+                    // An open alert goes on with the plan it started with (PLAN-2), so its key still joins it (SEND-2).
+                    Err(_) if matches!(host.load().await?, Some((alert, _)) if alert.status == Status::Open) => None,
+                    Err(error) => {
+                        host.log("bad plan", &error);
+                        return Response::error(format!("the plan is wrong, so nothing was accepted: {error}"), 500);
+                    }
+                };
                 let now_ms = host.now_ms();
-                handle(&host, Some(&plan), Event::Received { now_ms }).await?;
+                handle(&host, plan.as_ref(), Event::Received { now_ms }).await?;
             }
             (Method::Post, "resolve") => {
                 if let Some((alert, _)) = host.load().await? {
@@ -116,16 +125,14 @@ impl DurableObject for Pager {
     }
 }
 
-/// The waits of the plan. shortcut: the same for every alert and without people, until plans are files (PLAN-1).
-fn plan(env: &Env) -> Result<Plan> {
-    let waits = env.var("PLAN_WAITS_MS")?.to_string();
-    let waits_ms = waits.split(',').map(|wait| wait.trim().parse::<u32>().map(u64::from));
-    let waits_ms = waits_ms.collect::<std::result::Result<Vec<_>, _>>();
-    Ok(Plan {
-        waits_ms: waits_ms.map_err(|error| Error::RustError(format!("PLAN_WAITS_MS: {error}")))?,
-        steps_per_pass: 0,
-        return_after_ms: None,
-    })
+/// The plan that was deployed with this version. The error lists every problem, without any names (PLAN-1).
+fn plan(env: &Env) -> std::result::Result<Plan, String> {
+    let text = env.var("PLAN").map_err(|error| error.to_string())?.to_string();
+    let file = plan_file::read(&text).map_err(|problems| {
+        let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
+        problems.join("; ")
+    })?;
+    Ok(file.plan)
 }
 
 /// A stored number, if it is a whole one that JavaScript keeps exactly.
@@ -142,7 +149,7 @@ pub fn number(value: &JsValue) -> Option<u64> {
 
 /// The other way round. A number that JavaScript can't keep exactly is an error, so nothing is saved wrongly.
 #[expect(clippy::cast_precision_loss, reason = "the range is checked")]
-fn to_store(number: u64) -> Result<JsValue> {
+pub fn to_store(number: u64) -> Result<JsValue> {
     let value = number as f64;
     if value > Number::MAX_SAFE_INTEGER {
         return Err(Error::RustError(format!("{number} is too big to save")));

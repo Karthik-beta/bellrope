@@ -31,7 +31,7 @@ A refused request saves nothing (SEND-5):
 | 429 | This sender started too many alerts. The `Retry-After` header says how many seconds to wait |
 | 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
 
-A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. The numbers are estimates until milestone 13. The count is kept in memory only, and Cloudflare drops it after about [ten seconds without a request](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) (read on 27 December 2026). So the limit stops a sender that sends without a pause, and not yet one that waits between bursts.
+A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. The numbers are estimates until milestone 13. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
 
 ## Promises
 

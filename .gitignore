@@ -6,6 +6,8 @@ node_modules/
 .env
 mise.local.toml
 crates/cloudflare/build/
+# It names real people.
+crates/cloudflare/plan.txt
 _apalache-out/
 fuzz/target/
 fuzz/corpus/
