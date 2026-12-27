@@ -63,7 +63,10 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
+        # Only a pull request has a description. An empty one still counts (CHT-1).
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
+          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
 
   licences:
     runs-on: ubuntu-24.04

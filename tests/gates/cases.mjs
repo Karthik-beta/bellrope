@@ -6,7 +6,8 @@ const LOGIC = "count.saturating_add(1)";
 
 /**
  * `add` goes at the end of the file, or every `find` is replaced by `put`. `message` commits the change with that message.
- * @typedef {{ rule: string, check: string, expect: RegExp, file?: string, add?: string, find?: string, put?: string, message?: string }} Case
+ * `env` sets variables for the check.
+ * @typedef {{ rule: string, check: string, expect: RegExp, file?: string, add?: string, find?: string, put?: string, message?: string, env?: Record<string, string> }} Case
  * @type {Case[]}
  */
 export const CASES = [
@@ -139,6 +140,24 @@ export const CASES = [
     find: "#[test]",
     put: '#[test]\n#[ignore = "slow"]',
     expect: /no longer runs/,
+  },
+  {
+    rule: "CHT-1 protected path and an empty description",
+    check: "honesty",
+    file: "budgets.json",
+    find: '"corePercent": 80',
+    put: '"corePercent": 79',
+    env: { PR_BODY: "" },
+    expect: /must say that it changes budgets\.json/,
+  },
+  {
+    rule: "CHT-4 changed contract and an empty description",
+    check: "honesty",
+    file: CORE,
+    find: "next <= limit,",
+    put: "",
+    env: { PR_BODY: "" },
+    expect: /contract of `next_count` changed/,
   },
   {
     rule: "CI-2 unpinned action",

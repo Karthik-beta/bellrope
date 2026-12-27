@@ -1,5 +1,5 @@
 // Makes weakened checks visible: protected paths, removed tests and changed contracts (CHT-1, CHT-2, CHT-4).
-// Usage: honesty.mjs [list]. CI gives the pull request's text in PR_BODY. Without it, only tests are checked.
+// Usage: honesty.mjs [list]. CI sets PR_BODY to the pull request's text, even an empty one. When it isn't set, only tests are checked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
@@ -137,7 +137,7 @@ if (isMain(import.meta.url)) {
         now,
         git("log", "--format=%B", `${base()}..HEAD`),
       ),
-      ...(body ? unmentioned(body, paths, functions) : []),
+      ...(body !== undefined ? unmentioned(body, paths, functions) : []),
     ]);
   }
 }
