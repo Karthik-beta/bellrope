@@ -4,7 +4,6 @@
 
 use alloc::vec::Vec;
 use vstd::prelude::*;
-use vstd::slice::slice_index_get;
 
 verus! {
 
@@ -214,7 +213,7 @@ pub open spec fn answered(plan: Plan, alert: Alert, answer: Answer) -> Alert {
 pub open spec fn needed(plan: Plan, alert: Alert, now_ms: u64) -> Option<(Timer, u64)> {
     if alert.status is Open && alert.place.step < plan.waits_ms@.len() {
         Some((Timer::Step(alert.place), later(now_ms, plan.waits_ms@[alert.place.step as int])))
-    } else if alert.status is Acknowledged && alert.returns && plan.return_after_ms is Some {
+    } else if alert.status is Acknowledged && plan.return_after_ms is Some {
         Some((Timer::Return { round: alert.place.round }, later(now_ms, plan.return_after_ms->0)))
     } else {
         None
@@ -339,16 +338,16 @@ fn carry_out(plan: &Plan, alert: Alert, save: (Entry, Place), remove: Option<Tim
         !(alert.status is Open && alert.sent) ==> is_saved(decision) && contacts_rightly(decision),
 {
     let step = alert.place.step as usize;
-    let set = match (alert.status, plan.return_after_ms) {
-        (Status::Open, _) if step < plan.waits_ms.len() => {
-            let wait_ms = *slice_index_get(plan.waits_ms.as_slice(), step);
-            Some((Timer::Step(alert.place), now_ms.saturating_add(wait_ms)))
+    let mut set = None;
+    match (alert.status, plan.return_after_ms) {
+        (Status::Open, _) => if let Some(wait_ms) = plan.waits_ms.as_slice().get(step) {
+            set = Some((Timer::Step(alert.place), now_ms.saturating_add(*wait_ms)));
         },
-        (Status::Acknowledged, Some(wait_ms)) if alert.returns => {
-            Some((Timer::Return { round: alert.place.round }, now_ms.saturating_add(wait_ms)))
+        (Status::Acknowledged, Some(wait_ms)) => {
+            set = Some((Timer::Return { round: alert.place.round }, now_ms.saturating_add(wait_ms)));
         },
-        _ => None,
-    };
+        _ => {},
+    }
     let contact = if matches!(alert.status, Status::Open) { Some(alert.place) } else { None };
     Decision { alert: Some(alert), set, save: Some(save), remove, contact }
 }
@@ -369,11 +368,11 @@ fn advance(plan: &Plan, alert: Alert, entry: Entry, now_ms: u64) -> (decision: D
             *plan, advanced(*plan, alert), (entry, alert.place), Some(Timer::Step(alert.place)), now_ms),
         is_saved(decision) && contacts_rightly(decision),
 {
-    let step = alert.place.step.saturating_add(1);
-    let next = if step > alert.place.step && (step as usize) < plan.waits_ms.len() {
-        Alert { place: Place { round: alert.place.round, step }, sent: false, ..alert }
-    } else {
-        Alert { status: Status::Unanswered, ..alert }
+    let next = match alert.place.step.checked_add(1) {
+        Some(step) if (step as usize) < plan.waits_ms.len() => {
+            Alert { place: Place { round: alert.place.round, step }, sent: false, ..alert }
+        },
+        _ => Alert { status: Status::Unanswered, ..alert },
     };
     carry_out(plan, next, (entry, alert.place), Some(Timer::Step(alert.place)), now_ms)
 }
