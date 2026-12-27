@@ -17,7 +17,18 @@ import { shares } from "./gates.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { git, lines, part, read, root } from "./lib.mjs";
-import { alertProblems, complete, estimate, readSettings, retryMs, send, tooMuch, usage, verdict } from "./measure.mjs";
+import {
+  alertProblems,
+  complete,
+  earlier,
+  estimate,
+  readSettings,
+  retryMs,
+  send,
+  tooMuch,
+  usage,
+  verdict,
+} from "./measure.mjs";
 import { dealt, withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
@@ -672,6 +683,20 @@ test("numbers that haven't arrived yet are never a success", async () => {
   assert.equal(complete(sent, { ...usage(ACCOUNT), requests: 10 }), false);
   assert.equal(complete(sent, { ...usage(ACCOUNT), requests: 10, sampled: true }), true);
   assert.equal(complete(sent, { ...usage(ACCOUNT), rowsWritten: 0 }), false);
+});
+
+test("only a missing file starts a new measurement, never a damaged one", () => {
+  const folder = mkdtempSync(join(tmpdir(), "bellrope-measure-"));
+  try {
+    const file = join(folder, "sent.json");
+    assert.equal(earlier(file), undefined);
+    writeFileSync(file, '{"script":"a"}');
+    assert.equal(earlier(file)?.script, "a");
+    writeFileSync(file, '{"script"');
+    assert.throws(() => earlier(file), SyntaxError);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("a wrong setting is named, and its value is never repeated", () => {

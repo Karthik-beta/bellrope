@@ -2,7 +2,7 @@
 // Usage: measure.mjs FILE [--alerts 1000] [--gap-ms 1000] [--wait-minutes 80] [--steps 3] [--share 0.5] [--secrets-file FILE]
 // FILE keeps what was sent. Run it again with the same FILE to repeat only the report.
 // ALERT_URL, ALERT_SECRET, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID come from the environment or the secrets file.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { isMain, report } from "./lib.mjs";
@@ -258,6 +258,17 @@ export function readSettings(environment, file = "{}") {
   };
 }
 
+/** What an earlier run sent. Only a missing file means that there was none, so a damaged one never starts another run.
+ * @param {string} file @returns {Sent | undefined} */
+export function earlier(file) {
+  try {
+    return /** @type {Sent} */ (JSON.parse(readFileSync(file, "utf8")));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 if (isMain(import.meta.url)) {
   const text = /** @type {const} */ ({ type: "string" });
   const { values, positionals } = parseArgs({
@@ -292,7 +303,8 @@ if (isMain(import.meta.url)) {
     secrets ? readFileSync(secrets, "utf8") : undefined,
   );
 
-  if (!existsSync(file)) {
+  let sent = earlier(file);
+  if (!sent) {
     const use = estimate(alerts, steps);
     for (const [what, count] of Object.entries(use))
       console.log(`About ${count} ${what}: ${((count / DAY) * 100).toFixed(1)}% of the free plan's ${DAY} a day`);
@@ -303,11 +315,10 @@ if (isMain(import.meta.url)) {
       report([...problems, "Nothing was sent. Lower --alerts, or raise --share"]);
       process.exit();
     }
-    const sent = await send({ script, alerts, gapMs, waitMs: wait * MINUTE_MS }, caller(address, secret), sleep);
+    sent = await send({ script, alerts, gapMs, waitMs: wait * MINUTE_MS }, caller(address, secret), sleep);
     writeFileSync(file, JSON.stringify(sent));
   }
 
-  const sent = /** @type {Sent} */ (JSON.parse(readFileSync(file, "utf8")));
   await sleep(Math.max(0, Date.parse(sent.to) + LATE_MS - Date.now()));
   let use = await fetchUsed(sent, account, token);
   // Two equal answers five minutes apart, or an hour.
