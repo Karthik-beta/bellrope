@@ -39,7 +39,7 @@ The design rule is **keep the idea, drop the antique**. The name is old, but not
 | Licence, repository, workspace, tool updates and accounts | Decided, see Setup decisions |
 | Library and app split | Decided: a library with the smallest app that uses it |
 | Phase 1: requirements | Decided, see [first-version.md](first-version.md) |
-| Phase 1: order, milestones and exit criteria | See [Phase 1 plan](#phase-1-plan). One decision in it is open |
+| Phase 1: order, milestones and exit criteria | See [Phase 1 plan](#phase-1-plan) |
 | Later phases, dates and launch | Not decided |
 | How the engine behaves, such as what happens when nobody answers | Decided, see [engine.md](engine.md) |
 
@@ -646,19 +646,15 @@ agent ── POST with a secret ──▶ Worker ──▶ one object for each a
 - **The list of open alerts holds a key and the time of the next step,** nothing private. If it is out of date, the check wakes an alert too early, and that changes nothing.
 - **A plan names people, and storage holds how to reach them.** The plan file can be public. Telegram’s chat numbers are saved when a person connects, and never enter the repository.
 
-### Open decision
+### Decision about refused messages
 
-The approved promises leave one gap, found while this plan was written.
+**A short failure at Telegram could use up the whole plan.** ENG-6 first said that a refused message always leads to the next step at once. If Telegram refused everything for a few seconds, a plan with one person and three repeats would run through all of its steps in that time, and end as unanswered.
 
-**A short failure at Telegram can use up the whole plan.** ENG-6 says that a refused message leads to the next step at once. If Telegram refuses everything for a few seconds, a plan with one person and three repeats runs through all of its steps in that time. The alert ends as unanswered, and the last message (PLAN-5) is refused too.
+**Decided on 27 December 2026:** after a refusal, the next person is still tried at once, but the plan waits before it repeats or ends. The wait is the one of the step that was refused. So a failure has to last as long as those waits before an alert is given up.
 
-| Option | Effect | Cost |
-| --- | --- | --- |
-| **A. After a refusal, go on at once, but wait before the plan repeats** (recommended) | Another person is still reached without delay. A failure has to last as long as the waits before an alert is given up | A change to the core, its proof and the model |
-| B. Try the same message a few times before calling it refused | Short failures are hidden. A long one still ends the alert early | A change to the adapter only |
-| C. Leave it | Nothing to build | A failure of seconds can silence an alert |
+Not chosen: trying the same message a few times before calling it refused, and leaving it as it was.
 
-The last message to everyone is also tried again until Telegram takes it, for up to an hour. This is decided before milestone 11 starts, and belongs to it.
+The last message to everyone is also tried again every five minutes until Telegram takes it, for up to an hour. That belongs to milestone 11 too.
 
 ### Limits to respect
 
@@ -697,7 +693,7 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 | --- | --- |
 | An alert is lost, and nobody notices | Two independent mechanisms, crash tests after every change, and the check each minute reports what it had to wake |
 | The free plan is too small for real use | Measured in milestone 13, before Telegram is built. Then fewer writes for each step, or the paid plan |
-| Telegram fails or limits the bot | The open decision above. A second channel is a later phase |
+| Telegram fails or limits the bot | The decision above. A second channel is a later phase |
 | The tests agree with the code, and both are wrong | The model is written apart from the code, and real alerts are sent on a phone |
 | The scope grows | Anything outside the 23 requirements goes to the backlog, and waits for the review |
 
@@ -748,3 +744,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.20 | 27 December 2026 | The engine’s promises, its behaviour and the library split decided | Approved by Karthik |
 | 0.21 | 27 December 2026 | The first version’s requirements decided | Approved by Karthik |
 | 0.22 | 27 December 2026 | Phase 1 plan added: milestones 8 to 17, limits, risks and exit criteria. One decision about refused messages is open | Plan requested by Karthik |
+| 0.23 | 27 December 2026 | After refused messages, the plan waits before it repeats or ends (ENG-6, TEL-4) | Decided by Karthik |

@@ -23,7 +23,7 @@ A plan is an ordered list of steps. Each step says who to contact, how, and how 
 | ENG-3 | Nobody is skipped: a step starts only when the one before it ran out of time or failed | Proof |
 | ENG-4 | After an alert is acknowledged or resolved, no new contact starts. A message already on its way can still arrive | Model and proof |
 | ENG-5 | A person may be contacted twice for the same step, but never zero times without a record | Model, and crash tests |
-| ENG-6 | If a channel refuses a message, the engine goes to the next step at once and doesn't wait | Proof and tests |
+| ENG-6 | If a channel refuses a message, the engine goes to the next step at once. Before the plan repeats or ends, it first waits as long as that step would have waited for an answer | Model, proof and tests |
 | ENG-7 | An alert with the same key joins the open one, and doesn't start a second round of contact | Proof |
 | ENG-8 | Every attempt, answer and failure is saved with its time, and can be read later | Proof and tests |
 | ENG-9 | One broken alert, person or stored record never delays another alert (F-16) | Simulation |
@@ -44,6 +44,7 @@ A plan is an ordered list of steps. Each step says who to contact, how, and how 
 | Who may acknowledge? | Anyone in the plan, with a link or button made for that alert | The first person awake can act | Only the person being contacted |
 | Does an acknowledged alert come back? | Yes, if it isn't resolved within a time that the plan sets. Off unless it is set | People fall asleep after pressing a button | Never |
 | What if the same key arrives after the alert ended? | A new alert starts | The problem came back | It is ignored for a while |
+| What if the channel refuses everyone? | The next person is tried at once, but the plan waits before it repeats or ends | A failure of a few seconds can't use up the whole plan. Decided on 27 December 2026 | Repeat at once, or try the same message several times |
 | Library or app first? | A library with the smallest app that uses it | The core stays small and provable, and the app shows that it works | Either one alone |
 | First channel? | Telegram | Free, instant, with buttons, and testable without a phone contract | Email: easy, but it doesn't wake anyone |
 | One storage object, or one for each alert? | One for each alert, measured first | One broken alert can't touch another (ENG-9) | One shared object, as in the example. It costs less CPU time |
@@ -51,7 +52,7 @@ A plan is an ordered list of steps. Each step says who to contact, how, and how 
 
 ## What the model shows
 
-[`spec/engine.qnt`](../spec/engine.qnt) describes one alert, with crashes at every point, timers that fire at any moment, and answers that arrive while a message is on its way. ENG-1 to ENG-5 and ENG-7 hold in every state of a small version: two contacts, two rounds and one crash. They also hold in 20,000 random histories of a larger one: three contacts, two rounds and two crashes.
+[`spec/engine.qnt`](../spec/engine.qnt) describes one alert, with crashes at every point, timers that fire at any moment, and answers that arrive while a message is on its way. ENG-1 to ENG-7 hold in every state of a small version: two contacts, two rounds and one crash. They also hold in 20,000 random histories of a larger one: three contacts, two rounds and two crashes.
 
 It settles these rules for the code:
 

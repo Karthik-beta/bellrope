@@ -5,7 +5,7 @@
 )]
 #![allow(dead_code, reason = "each test file uses its own part")]
 
-use bellrope_cloudflare::pager::Host;
+use bellrope_cloudflare::pager::{Host, LAST_MESSAGE_FOR_MS};
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -31,7 +31,7 @@ pub struct Pocket {
     pub saved: RefCell<Option<(Alert, Plan)>>,
     pub timers: RefCell<Vec<(u64, Timer)>>,
     pub history: RefCell<Vec<(Entry, Place)>>,
-    pub last_message_due: Cell<bool>,
+    pub last_message_until_ms: Cell<Option<u64>>,
     /// What the list of open alerts says about this one.
     pub listed_ms: Cell<Option<u64>>,
     /// When the program runs again by itself.
@@ -43,7 +43,9 @@ pub struct Pocket {
     pub refuses: RefCell<BTreeSet<u32>>,
     /// Every message that the channel was given.
     pub messages: RefCell<Vec<Place>>,
+    /// How often the last message was tried, and whether the channel refuses it.
     pub last_messages: Cell<u32>,
+    pub refuses_last: Cell<bool>,
 }
 
 impl Pocket {
@@ -82,7 +84,8 @@ impl Host for Pocket {
         *self.saved.borrow_mut() = Some((alert, plan.clone()));
         self.history.borrow_mut().push((entry, at));
         if alert.status == Status::Unanswered {
-            self.last_message_due.set(true);
+            self.last_message_until_ms
+                .set(Some(self.now_ms.get() + LAST_MESSAGE_FOR_MS));
         }
         if stop.is_some() {
             Err(Crash)
@@ -128,17 +131,18 @@ impl Host for Pocket {
         !self.refuses.borrow().contains(&place.step)
     }
 
-    async fn last_message_due(&self) -> Result<bool, Crash> {
-        Ok(self.last_message_due.get())
+    async fn last_message_until(&self) -> Result<Option<u64>, Crash> {
+        Ok(self.last_message_until_ms.get())
     }
 
-    async fn send_last_message(&self) {
+    async fn send_last_message(&self) -> bool {
         self.last_messages.set(self.last_messages.get() + 1);
+        !self.refuses_last.get()
     }
 
     async fn last_message_done(&self) -> Result<(), Crash> {
         self.change()?;
-        self.last_message_due.set(false);
+        self.last_message_until_ms.set(None);
         Ok(())
     }
 }

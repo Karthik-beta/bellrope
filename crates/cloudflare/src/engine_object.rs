@@ -1,7 +1,7 @@
 //! One engine alert in its own Durable Object, with its storage, its alarm and its channel.
 
 use crate::open_alerts;
-use crate::pager::{handle, report, wake, Host};
+use crate::pager::{handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::collections::BTreeMap;
@@ -120,6 +120,7 @@ fn plan(env: &Env) -> Result<Plan> {
     let waits_ms = waits_ms.collect::<std::result::Result<Vec<_>, _>>();
     Ok(Plan {
         waits_ms: waits_ms.map_err(|error| Error::RustError(format!("PLAN_WAITS_MS: {error}")))?,
+        steps_per_pass: 0,
         return_after_ms: None,
     })
 }
@@ -217,14 +218,15 @@ impl Host for CloudflareHost<'_> {
 
     async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<()> {
         let before = self.saved().await?;
-        let (due, lines) = before.map_or((false, 0), |saved| (saved.last_message_due, saved.lines));
+        let (until_ms, lines) = before.map_or((None, 0), |saved| (saved.last_message_until_ms, saved.lines));
+        let at_ms = self.now_ms();
+        let ended = alert.status == Status::Unanswered;
         let saved = Saved {
             alert,
             plan: plan.clone(),
-            last_message_due: due || alert.status == Status::Unanswered,
+            last_message_until_ms: ended.then(|| at_ms.saturating_add(LAST_MESSAGE_FOR_MS)).or(until_ms),
             lines: lines.saturating_add(1),
         };
-        let at_ms = self.now_ms();
         let line = Line { at_ms, entry, at };
         // Fixed-width numbers, so that storage order is the order of the history.
         let changes = BTreeMap::from([
@@ -297,19 +299,19 @@ impl Host for CloudflareHost<'_> {
             .await
     }
 
-    async fn last_message_due(&self) -> Result<bool> {
-        Ok(self.saved().await?.is_some_and(|saved| saved.last_message_due))
+    async fn last_message_until(&self) -> Result<Option<u64>> {
+        Ok(self.saved().await?.and_then(|saved| saved.last_message_until_ms))
     }
 
-    async fn send_last_message(&self) {
+    async fn send_last_message(&self) -> bool {
         let key = &self.key;
         self.try_to_send(format!(r#"{{"alert":"{key}","unanswered":true}}"#))
-            .await;
+            .await
     }
 
     async fn last_message_done(&self) -> Result<()> {
         if let Some(mut saved) = self.saved().await? {
-            saved.last_message_due = false;
+            saved.last_message_until_ms = None;
             self.storage.put("alert", saved.write()).await?;
         }
         Ok(())

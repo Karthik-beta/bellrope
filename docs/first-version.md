@@ -23,7 +23,7 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | PLAN-2 | An open alert keeps the plan it started with | A test that changes the plan while an alert is open |
 | PLAN-3 | The plan repeats up to three times. Then the alert is unanswered, and the sender can see it | The model, and a test |
 | PLAN-4 | An acknowledged alert comes back only if the plan sets a time for it | The model, and a test |
-| PLAN-5 | When an alert ends unanswered, everyone in the plan gets one last message | A pretend Telegram, with a stop before the last message |
+| PLAN-5 | When an alert ends unanswered, everyone in the plan gets one last message. It is tried every five minutes for an hour, until Telegram takes it | A pretend Telegram, with a stop before the last message, and one that refuses it |
 
 ## Telegram
 
@@ -32,7 +32,7 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | TEL-1 | The message shows the text, and buttons to acknowledge or resolve | A real message on the maintainer's phone |
 | TEL-2 | A button names its alert, round and step. One from an earlier round changes nothing and says so | A test that presses an old button |
 | TEL-3 | Only people in the plan can answer, and only requests that carry the secret agreed with Telegram are read | A test with a stranger, and one with a wrong secret |
-| TEL-4 | A refusal moves to the next step at once. No answer from Telegram within ten seconds counts as a refusal | A pretend Telegram that refuses, and one that never answers |
+| TEL-4 | A refusal moves to the next step at once, but the plan waits before it repeats or ends (ENG-6). No answer from Telegram within ten seconds counts as a refusal | A pretend Telegram that refuses, and one that never answers |
 | TEL-5 | After someone answers, the earlier messages show who did | A real alert with two people |
 | TEL-6 | A person connects by sending the bot a code, and gets a test message. Nobody can be in a plan before that | A test, and one real connection |
 

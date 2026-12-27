@@ -12,6 +12,8 @@ verus! {
 pub struct Plan {
     /// How long each step waits for an answer, in milliseconds. A repeated plan is written out in full.
     pub waits_ms: Vec<u64>,
+    /// How many steps the plan has before it repeats. Zero means that it doesn't repeat.
+    pub steps_per_pass: u32,
     /// How long an acknowledged alert may stay unresolved before it comes back. `None` means forever.
     pub return_after_ms: Option<u64>,
 }
@@ -47,6 +49,8 @@ pub struct Alert {
     pub place: Place,
     /// Whether the channel took the message of this step.
     pub sent: bool,
+    /// Whether the channel refused the message of this step, and the step waits before the plan repeats.
+    pub refused: bool,
     /// Whether an acknowledged alert has a timer that brings it back.
     pub returns: bool,
 }
@@ -184,14 +188,22 @@ pub open spec fn opened(plan: Plan, round: u64) -> Alert {
         status: if plan.waits_ms@.len() > 0 { Status::Open } else { Status::Unanswered },
         place: Place { round, step: 0 },
         sent: false,
+        refused: false,
         returns: false,
     }
+}
+
+/// Whether the plan repeats or ends after this step.
+pub open spec fn ends_pass(plan: Plan, step: u32) -> bool {
+    step == u32::MAX || step + 1 >= plan.waits_ms@.len()
+        || (plan.steps_per_pass > 0 && (step + 1) % (plan.steps_per_pass as int) == 0)
 }
 
 /// The alert after its step ran out of time or was refused. After the last step it is unanswered.
 pub open spec fn advanced(plan: Plan, alert: Alert) -> Alert {
     if alert.place.step + 1 < plan.waits_ms@.len() && alert.place.step < u32::MAX {
-        Alert { place: Place { step: (alert.place.step + 1) as u32, ..alert.place }, sent: false, ..alert }
+        let place = Place { step: (alert.place.step + 1) as u32, ..alert.place };
+        Alert { place, sent: false, refused: false, ..alert }
     } else {
         Alert { status: Status::Unanswered, ..alert }
     }
@@ -322,7 +334,10 @@ pub open spec fn is_saved(decision: Decision) -> bool {
 
 /// ENG-4: only an open alert contacts anyone, only for its own step, and only if that wasn't done.
 pub open spec fn contacts_rightly(decision: Decision) -> bool {
-    decision.contact is Some ==> waits(decision.alert, decision.contact->0) && !decision.alert->0.sent
+    decision.contact is Some ==> {
+        &&& waits(decision.alert, decision.contact->0)
+        &&& !decision.alert->0.sent && !decision.alert->0.refused
+    }
 }
 
 /// ENG-1 and ENG-4: an alert is never lost, nothing changes without being saved, and nobody is contacted wrongly.
@@ -335,7 +350,7 @@ pub open spec fn keeps_promises(saved: Option<Alert>, decision: Decision) -> boo
 fn carry_out(plan: &Plan, alert: Alert, save: (Entry, Place), remove: Option<Timer>, now_ms: u64) -> (decision: Decision)
     ensures
         decision == change(*plan, alert, save, remove, now_ms),
-        !(alert.status is Open && alert.sent) ==> is_saved(decision) && contacts_rightly(decision),
+        !(alert.status is Open && (alert.sent || alert.refused)) ==> is_saved(decision) && contacts_rightly(decision),
 {
     let step = alert.place.step as usize;
     let mut set = None;
@@ -359,7 +374,8 @@ fn open(plan: &Plan, round: u64, remove: Option<Timer>, now_ms: u64) -> (decisio
 {
     let place = Place { round, step: 0 };
     let status = if plan.waits_ms.is_empty() { Status::Unanswered } else { Status::Open };
-    carry_out(plan, Alert { status, place, sent: false, returns: false }, (Entry::Opened, place), remove, now_ms)
+    let alert = Alert { status, place, sent: false, refused: false, returns: false };
+    carry_out(plan, alert, (Entry::Opened, place), remove, now_ms)
 }
 
 fn advance(plan: &Plan, alert: Alert, entry: Entry, now_ms: u64) -> (decision: Decision)
@@ -370,11 +386,44 @@ fn advance(plan: &Plan, alert: Alert, entry: Entry, now_ms: u64) -> (decision: D
 {
     let next = match alert.place.step.checked_add(1) {
         Some(step) if (step as usize) < plan.waits_ms.len() => {
-            Alert { place: Place { round: alert.place.round, step }, sent: false, ..alert }
+            Alert { place: Place { round: alert.place.round, step }, sent: false, refused: false, ..alert }
         },
         _ => Alert { status: Status::Unanswered, ..alert },
     };
     carry_out(plan, next, (entry, alert.place), Some(Timer::Step(alert.place)), now_ms)
+}
+
+/// What a refused message leads to. Before the plan repeats, the step waits as long as it would for an answer,
+/// so that a short failure can't use up the whole plan.
+pub open spec fn after_refusal(plan: Plan, alert: Alert, now_ms: u64) -> Decision {
+    if !ends_pass(plan, alert.place.step) {
+        change(plan, advanced(plan, alert), (Entry::Refused, alert.place), Some(Timer::Step(alert.place)), now_ms)
+    } else if alert.refused {
+        unchanged(Some(alert))
+    } else {
+        Decision {
+            save: Some((Entry::Refused, alert.place)),
+            ..unchanged(Some(Alert { refused: true, ..alert }))
+        }
+    }
+}
+
+fn refuse(plan: &Plan, alert: Alert, now_ms: u64) -> (decision: Decision)
+    ensures
+        decision == after_refusal(*plan, alert, now_ms),
+        keeps_promises(Some(alert), decision),
+{
+    let goes_on = match alert.place.step.checked_add(1) {
+        Some(next) => {
+            (next as usize) < plan.waits_ms.len() && !matches!(next.checked_rem(plan.steps_per_pass), Some(0))
+        },
+        None => false,
+    };
+    if goes_on {
+        return advance(plan, alert, Entry::Refused, now_ms);
+    }
+    let save = if alert.refused { None } else { Some((Entry::Refused, alert.place)) };
+    Decision { alert: Some(Alert { refused: true, ..alert }), set: None, save, remove: None, contact: None }
 }
 
 fn same(left: Place, right: Place) -> (same: bool)
@@ -449,10 +498,10 @@ pub fn decide(plan: &Plan, saved: Option<Alert>, event: Event) -> (decision: Dec
             let round = if saved is Some { next_round(saved->0.place.round) } else { 0 };
             change(*plan, opened(*plan, round), (Entry::Opened, Place { round, step: 0 }), None, event->Received_now_ms)
         },
-        // ENG-3, ENG-6: a step ends only when its own message is refused or its own time runs out.
+        // ENG-3, ENG-6: a step ends only when its own time runs out, or its own message is refused and the plan
+        // doesn't repeat or end there.
         event is Refused ==> decision == if waits(saved, event->Refused_place) {
-            change(*plan, advanced(*plan, saved->0), (Entry::Refused, saved->0.place),
-                Some(Timer::Step(saved->0.place)), event->Refused_now_ms)
+            after_refusal(*plan, saved->0, event->Refused_now_ms)
         } else {
             unchanged(saved)
         },
@@ -483,7 +532,8 @@ pub fn decide(plan: &Plan, saved: Option<Alert>, event: Event) -> (decision: Dec
             unchanged(saved)
         },
         // A message that was forgotten in a crash is sent again.
-        event is Restarted ==> decision == if saved is Some && saved->0.status is Open && !saved->0.sent {
+        event is Restarted ==> decision == if saved is Some && saved->0.status is Open && !saved->0.sent
+            && !saved->0.refused {
             Decision { contact: Some(saved->0.place), ..unchanged(saved) }
         } else {
             unchanged(saved)
@@ -500,16 +550,16 @@ pub fn decide(plan: &Plan, saved: Option<Alert>, event: Event) -> (decision: Dec
     let is_open = matches!(alert.status, Status::Open);
     match event {
         Event::Received { now_ms } if !is_open => open(plan, alert.place.round.saturating_add(1), None, now_ms),
-        Event::Refused { place, now_ms } if is_open && same(place, alert.place) => {
-            advance(plan, alert, Entry::Refused, now_ms)
-        },
+        Event::Refused { place, now_ms } if is_open && same(place, alert.place) => refuse(plan, alert, now_ms),
         Event::Fired { timer, now_ms } => fired(plan, alert, timer, now_ms),
         Event::Taken(place) if is_open && !alert.sent && same(place, alert.place) => {
             let alert = Some(Alert { sent: true, ..alert });
             Decision { alert, save: Some((Entry::Taken, place)), ..same_as_before }
         },
         Event::Answered { round, answer, now_ms } => answer_from(plan, alert, round, answer, now_ms),
-        Event::Restarted if is_open && !alert.sent => Decision { contact: Some(alert.place), ..same_as_before },
+        Event::Restarted if is_open && !alert.sent && !alert.refused => {
+            Decision { contact: Some(alert.place), ..same_as_before }
+        },
         _ => same_as_before,
     }
 }
@@ -525,6 +575,7 @@ mod tests {
     fn plan() -> Plan {
         Plan {
             waits_ms: vec![10, 20],
+            steps_per_pass: 0,
             return_after_ms: Some(50),
         }
     }
@@ -538,6 +589,7 @@ mod tests {
             status,
             place,
             sent: false,
+            refused: false,
             returns: false,
         }
     }
@@ -622,6 +674,42 @@ mod tests {
         let next = decide(&plan(), open, refused(at(0, 0)));
         assert_eq!(next.save, Some((Entry::Refused, at(0, 0))));
         assert_eq!(next.contact, Some(at(0, 1)));
+        let last = decide(&plan(), next.alert, refused(at(0, 1)));
+        assert_eq!(
+            last.alert.map(|alert| alert.status),
+            Some(Status::Open),
+            "the last step waits"
+        );
+    }
+
+    #[test]
+    fn before_the_plan_repeats_or_ends_a_refused_message_waits_first() {
+        let twice = Plan {
+            waits_ms: vec![10; 4],
+            steps_per_pass: 2,
+            return_after_ms: None,
+        };
+        for (step, waits) in [(0, false), (1, true), (2, false), (3, true)] {
+            let open = alert(Status::Open, at(0, step));
+            let refused = Event::Refused {
+                place: at(0, step),
+                now_ms: NOW,
+            };
+            let once = decide(&twice, Some(open), refused);
+            assert_eq!(once.save, Some((Entry::Refused, at(0, step))));
+            assert_eq!(once.contact.is_none(), waits, "step {step}");
+            if waits {
+                assert_eq!(once.alert, Some(Alert { refused: true, ..open }));
+                assert_eq!((once.set, once.remove), (None, None), "its timer stays");
+                assert_eq!(decide(&twice, once.alert, refused), nothing(once.alert));
+                assert_eq!(decide(&twice, once.alert, Event::Restarted), nothing(once.alert));
+            }
+        }
+        let mut waiting = alert(Status::Open, at(0, 1));
+        waiting.refused = true;
+        let next = decide(&twice, Some(waiting), fired(Timer::Step(at(0, 1))));
+        assert_eq!(next.alert, Some(alert(Status::Open, at(0, 2))));
+        assert_eq!(next.save, Some((Entry::Missed, at(0, 1))));
     }
 
     #[test]
@@ -739,6 +827,7 @@ mod tests {
     fn a_plan_without_steps_is_unanswered_at_once() {
         let empty = Plan {
             waits_ms: Vec::new(),
+            steps_per_pass: 0,
             return_after_ms: None,
         };
         let decision = decide(&empty, None, Event::Received { now_ms: NOW });
