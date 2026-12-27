@@ -28,6 +28,7 @@ jobs:
       contents: read
     outputs:
       groups: ${{ steps.jobs.outputs.groups }}
+      skipped: ${{ steps.jobs.outputs.skipped }}
       minutes: ${{ steps.jobs.outputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +37,7 @@ jobs:
           persist-credentials: false
       - id: jobs
         run: |
-          echo "groups=$(node tools/check.mjs jobs)" >> "$GITHUB_OUTPUT"
+          node tools/check.mjs jobs >> "$GITHUB_OUTPUT"
           echo "minutes=$(node -p 'require("./budgets.json").check.ciMinutes')" >> "$GITHUB_OUTPUT"
 
   check:
@@ -60,12 +61,12 @@ jobs:
         with:
           context: .
           file: .devcontainer/Dockerfile
-          target: ${{ matrix.group == 'documents' && 'small' || '' }}
+          target: ${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || '' }}
           tags: bellrope-dev
           load: true
           # Each stage has a cache of its own, because the last build to finish replaces it. "buildkit" is Docker's default.
-          cache-from: type=gha,scope=${{ matrix.group == 'documents' && 'small' || 'buildkit' }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.group == 'documents' && 'small' || 'buildkit' }}
+          cache-from: type=gha,scope=${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || 'buildkit' }}
+          cache-to: type=gha,mode=max,scope=${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || 'buildkit' }}
       - name: Run the checks
         env:
           GROUP: ${{ matrix.group }}
@@ -73,7 +74,7 @@ jobs:
         # Only a pull request has a description. An empty one still counts (CHT-1).
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
-          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e PR_BODY bellrope-dev mise run check --group "$GROUP"
+          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY bellrope-dev mise run check --group "$GROUP"
 
   licences:
     runs-on: ubuntu-24.04
@@ -87,6 +88,7 @@ jobs:
       - uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
 
   # The only check that main needs to require. It fails unless every job passed.
+  # What a change can't affect gets no job at all (see `plan`), so a job that was skipped or cancelled is a failure here.
   passed:
     if: always()
     needs: [plan, check, licences]
@@ -95,5 +97,9 @@ jobs:
     permissions: {}
     steps:
       - env:
+          SKIPPED: ${{ needs.plan.outputs.skipped }}
           RESULTS: ${{ needs.plan.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
-        run: test "$RESULTS" = "success success success"
+        run: |
+          echo "Skipped on purpose: $SKIPPED"
+          echo "Results of plan, check and licences: $RESULTS"
+          test "$RESULTS" = "success success success"
