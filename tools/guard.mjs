@@ -11,8 +11,11 @@ const COMMANDS = [
     /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s--force\S*|\s-[a-z]*f[a-z]*\b|\s\+\S+|\s--mirror\b|\s--delete\b)/,
     "Force pushes are not allowed",
   ],
-  [/\bgh\b[^;&|\n]*\bpr\s+merge\b|\/pulls\/\d+\/merge\b|\bmergePullRequest\b/, "Only the maintainer merges"],
-  [/\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*[\s:]main\b/, "Only the maintainer changes main"],
+  [
+    /\bgh\b[^;&|\n]*\bpr\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*merge\b|\/pulls\/\d+\/merge\b|\bmergePullRequest\b/,
+    "Only the maintainer merges",
+  ],
+  [/\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:[\s:]|refs\/heads\/)main\b/, "Only the maintainer changes main"],
   [/\bwrangler(?:\.js)?\b[^;&|\n]*\s(?:deploy|rollback|delete|secret|versions)\b/, "Only the maintainer deploys"],
   [
     /\bmise\b[^;&|\n]*\s(?:deploy|rollback|destroy)\b|\bworker\.mjs\s+(?:deploy|rollback|destroy)\b/,
@@ -24,9 +27,15 @@ const COMMANDS = [
   ],
   [/\bgh\s+auth\s+token\b|\bwrangler(?:\.js)?\b[^;&|\n]*\bauth\s+token\b/, "Tokens stay out of the conversation"],
   [/\bgit\b[^;&|\n]*\b(?:commit|push)\b[^;&|\n]*\s--no-verify\b|\bcore\.hooksPath\b/i, "The Git hooks must run"],
+  [/\bgit\b[^;&|\n]*\scommit\b[^;&|\n]*\s-[aeiopqsvz]*n[a-z]*\b/, "The Git hooks must run"],
 ];
+/** The tools of a connector, such as mcp__github__merge_pull_request. */
+const MERGE_TOOL = /merge_?pull_?request|auto_?merge/i;
 const SECRET =
-  /(?:^|[\s"'=/\\])(?:\.dev\.vars|\.env(?:\.[\w-]+)?|id_(?:rsa|ed25519)|[\w.-]+\.(?:pem|p12|pfx))(?=$|[\s"';|&)])/;
+  /(?:^|[\s"'=/\\])(?:\.dev\.vars|\.(?:dev(?:\.\w*)?|env?(?:\.\w*)?)[*?][\w.*?-]*|\.env(?:\.[\w-]+)?|id_(?:rsa|ed25519)|[\w.-]+\.(?:pem|p12|pfx))(?=$|[\s"';|&)])/;
+/** The shell drops quotes, so `gh pr "merge"` is the same command without them.
+ * @param {unknown} command a connector may send something else */
+const plain = (command) => (typeof command === "string" ? command.replace(/["']/g, "") : "");
 const COMMIT = /\bgit\b[^;&|\n]*\scommit\b/;
 
 /** @typedef {{ tool_name?: string, tool_input?: { command?: string, file_path?: string, notebook_path?: string } }} Call */
@@ -47,20 +56,23 @@ export const closed = (files) => {
  * @returns {string | undefined}
  */
 export function refusal({ tool_name: tool = "", tool_input: input = {} }, unlocked, uncommitted = []) {
-  const command = input.command ?? "";
+  const command = plain(input.command);
   const file = input.file_path ?? input.notebook_path ?? "";
+  if (MERGE_TOOL.test(tool)) return "Only the maintainer merges";
   const rule = COMMANDS.find(([pattern]) => pattern.test(command));
   if (rule) return rule[1];
-  if (SECRET.test(command) || SECRET.test(file)) return "Files like this hold secrets, and stay closed";
+  if ([input.command ?? "", command, file].some((text) => SECRET.test(text)))
+    return "Files like this hold secrets, and stay closed";
   if (unlocked) return undefined;
   if (COMMIT.test(command)) return closed(uncommitted);
-  if (!file || tool === "Read") return undefined;
+  // A connector's tool may only read the file. finish.mjs notices one that changed it.
+  if (!file || tool === "Read" || tool.startsWith("mcp__")) return undefined;
   return closed([relative(root, resolve(root, file)).replaceAll("\\", "/")]);
 }
 
 if (isMain(import.meta.url)) {
   const call = /** @type {Call} */ (JSON.parse(readFileSync(0, "utf8")));
-  const uncommitted = COMMIT.test(call.tool_input?.command ?? "") ? changedFiles("HEAD") : [];
+  const uncommitted = COMMIT.test(plain(call.tool_input?.command)) ? changedFiles("HEAD") : [];
   const why = refusal(call, process.env.BELLROPE_UNLOCK === "1", uncommitted);
   if (why) {
     console.error(why);

@@ -304,6 +304,17 @@ test("an agent is refused what only the maintainer may do", () => {
     "git commit --no-verify -m x",
     "cat crates/cloudflare/.dev.vars",
     "cp .env /tmp/x",
+    "gh pr -R a/b merge 12",
+    "gh pr --repo=a/b merge 12",
+    'gh pr "merge" 12',
+    'git push "--force"',
+    "git push origin HEAD:refs/heads/main",
+    'npx wrangler "deploy"',
+    "cat .dev.var*",
+    "cat .env*",
+    "node -e 'readFileSync(\".env\")'",
+    "git commit -n -m x",
+    "git commit -anm x",
   ];
   for (const command of denied) assert.ok(refusal({ tool_name: "Bash", tool_input: { command } }, true), command);
   const allowed = [
@@ -313,9 +324,28 @@ test("an agent is refused what only the maintainer may do", () => {
     "mise run check:fast",
     "cargo test",
     "node -e 'process.env.HOME'",
+    "gh pr create --title 'fix: merge two lists'",
+    "gh pr view 12",
+    "git commit --no-edit --amend",
+    "git log -n 5",
+    "ls .devcontainer/*",
   ];
   for (const command of allowed)
     assert.equal(refusal({ tool_name: "Bash", tool_input: { command } }, false), undefined, command);
+});
+
+test("an agent can't merge with a connector", () => {
+  const settings = /** @type {{ hooks: { PreToolUse: { matcher: string }[] } }} */ (
+    JSON.parse(read(".claude/settings.json"))
+  );
+  const matcher = new RegExp(`^(?:${settings.hooks.PreToolUse[0]?.matcher})$`);
+  const merges = ["merge_pull_request", "MergePullRequest", "EnablePullRequestAutoMerge", "set_auto_merge"];
+  for (const name of merges.map((merge) => `mcp__x__${merge}`)) {
+    assert.match(name, matcher);
+    assert.ok(refusal({ tool_name: name }, true), name);
+  }
+  const reading = { tool_name: "mcp__x__pull_request_read", tool_input: { file_path: "tools/check.mjs" } };
+  assert.equal(refusal(reading, false), undefined);
 });
 
 test("protected files are closed until the maintainer opens them", () => {

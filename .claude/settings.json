@@ -43,7 +43,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Edit|Write|NotebookEdit",
+        "matcher": "Bash|PowerShell|Read|Edit|Write|NotebookEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",
