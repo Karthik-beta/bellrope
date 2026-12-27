@@ -11,6 +11,7 @@ import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
 import { withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
+import { billOfMaterials } from "./release.mjs";
 import { secretsIn } from "./secrets.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
@@ -241,6 +242,27 @@ test("secrets are found without repeating them", () => {
   assert.doesNotMatch(found.join(""), /a1B2/);
   assert.equal(secretsIn("+++ b/crates/cloudflare/.dev.vars\n+x").length, 1);
   assert.deepEqual(secretsIn('+++ b/a.js\n+const token = readToken("name");'), []);
+});
+
+test("the bill of materials lists each crate once, with its licence", () => {
+  const bill = billOfMaterials(
+    [
+      "bellrope-cloudflare v0.0.0 (D:\\x)|MIT OR Apache-2.0",
+      "http v1.0.0|MIT/Apache-2.0",
+      "http v1.0.0|MIT/Apache-2.0 (*)",
+    ],
+    "abc",
+    "2026-01-01T00:00:00Z",
+  );
+  assert.deepEqual(
+    bill.packages.map((crate) => [crate.name, crate.versionInfo, crate.licenseDeclared]),
+    [
+      ["bellrope-cloudflare", "0.0.0", "MIT OR Apache-2.0"],
+      ["http", "1.0.0", "MIT OR Apache-2.0"],
+    ],
+  );
+  assert.equal(bill.relationships.length, 2);
+  assert.throws(() => billOfMaterials(["warning: something"], "abc", ""), /unknown line/);
 });
 
 test("a licence, or a release that is too new, can be refused", () => {

@@ -24,10 +24,6 @@ jobs:
           docker build --tag bellrope-dev --file .devcontainer/Dockerfile .
           docker run --rm -v "$PWD:/workspace" bellrope-dev mise exec -- sh -c "pnpm install --frozen-lockfile && node tools/release.mjs"
           sudo chown -R "$USER" target
-      - name: Write the bill of materials
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > target/release-files/bellrope.spdx.json
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/release-files/*
