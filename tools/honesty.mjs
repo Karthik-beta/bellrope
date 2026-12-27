@@ -19,6 +19,7 @@ export const PROTECTED = [
   "deny.toml",
   "REUSE.toml",
   "Cargo.toml",
+  "pnpm-workspace.yaml",
   "rustfmt.toml",
   "tsconfig.json",
   "knip.json",
@@ -29,9 +30,15 @@ export const PROTECTED = [
 const TESTS = /^(crates\/[^/]+\/(tests|src)|tests|tools)\/.*\.(rs|ts|mjs)$/;
 const CONTRACTS = "crates/core/src/lib.rs";
 
-/** @param {string[]} changed */
-export const protectedIn = (changed) =>
-  PROTECTED.filter((path) => changed.some((file) => (path.endsWith("/") ? file.startsWith(path) : file === path)));
+/** Ignores upper and lower case, because Windows and macOS open the same file either way.
+ * @param {string[]} changed */
+export const protectedIn = (changed) => {
+  const files = changed.map((file) => file.toLowerCase());
+  return PROTECTED.filter((path) => {
+    const wanted = path.toLowerCase();
+    return files.some((file) => (path.endsWith("/") ? file.startsWith(wanted) : file === wanted));
+  });
+};
 
 /**
  * The names of the tests that run. A skipped test isn't listed, so skipping one counts as removing it.

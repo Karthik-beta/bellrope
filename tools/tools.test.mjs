@@ -192,6 +192,7 @@ test("a removed or skipped test needs a reason", () => {
 
 test("protected paths and changed contracts must be named", () => {
   assert.deepEqual(protectedIn(["tools/x.mjs", "README.md", "spec/alert.qnt"]), ["spec/", "tools/"]);
+  assert.deepEqual(protectedIn(["pnpm-workspace.yaml"]), ["pnpm-workspace.yaml"]);
   const core = read("crates/core/src/lib.rs");
   assert.deepEqual(changedContracts(core, core), []);
   assert.deepEqual(changedContracts(core, core.replace("next <= limit,", "")), ["next_count"]);
@@ -321,6 +322,7 @@ test("protected files are closed until the maintainer opens them", () => {
   const edit = { tool_name: "Edit", tool_input: { file_path: "budgets.json" } };
   assert.match(refusal(edit, false) ?? "", /budgets\.json is protected/);
   assert.equal(refusal(edit, true), undefined);
+  assert.match(refusal({ ...edit, tool_input: { file_path: "Tools/check.mjs" } }, false) ?? "", /tools\/ is protected/);
   assert.equal(refusal({ ...edit, tool_name: "Read" }, false), undefined);
   assert.equal(refusal({ tool_name: "Write", tool_input: { file_path: "README.md" } }, false), undefined);
   assert.ok(refusal({ tool_name: "Read", tool_input: { file_path: "crates/cloudflare/.dev.vars" } }, true));

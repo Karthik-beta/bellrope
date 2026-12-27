@@ -30,6 +30,7 @@
         "./deny.toml",
         "./REUSE.toml",
         "./Cargo.toml",
+        "./pnpm-workspace.yaml",
         "./rustfmt.toml",
         "./tsconfig.json",
         "./knip.json",
