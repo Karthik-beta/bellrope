@@ -1,7 +1,8 @@
 //! One engine alert in its own Durable Object, with its storage, its alarm and its channel.
 
+use crate::log;
 use crate::open_alerts;
-use crate::pager::{alarm_at, handle, report, wake, Host, LAST_MESSAGE_FOR_MS};
+use crate::pager::{alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS};
 use crate::plan_file;
 use crate::saved::{read_timer_key, status_name, timer_key, Line, Saved};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
@@ -13,8 +14,6 @@ use worker::{
     ListOptions, Method, Request, RequestInit, Response, Result, State, Storage, Stub,
 };
 
-/// How long to wait before a run that failed is repeated.
-const RETRY_MS: u64 = 30_000;
 /// No answer from the channel within this time counts as a refusal (TEL-4).
 const CHANNEL_TIMEOUT_MS: u32 = 10_000;
 
@@ -105,7 +104,7 @@ impl DurableObject for Pager {
         match self.answer(request).await {
             Ok(response) => Ok(response),
             Err(error) => {
-                self.host().log("failed", &error.to_string());
+                self.host().log("request failed", &error.to_string());
                 Response::error("this alert can't be read or saved, so nothing was accepted", 500)
             }
         }
@@ -114,10 +113,13 @@ impl DurableObject for Pager {
     async fn alarm(&self) -> Result<Response> {
         let host = self.host();
         // Cloudflare gives up on an alarm that fails six times, so this never leaves it to Cloudflare.
-        let next = wake(&host).await.unwrap_or_else(|error| {
-            host.log("failed", &error.to_string());
-            Some(host.now_ms().saturating_add(RETRY_MS))
-        });
+        let next = match wake(&host).await {
+            Ok(next) => next,
+            Err(error) => {
+                host.log("alarm failed", &error.to_string());
+                Some(retry_at(&host).await)
+            }
+        };
         if let Some(due_ms) = next {
             host.wake_by(due_ms).await?;
         }
@@ -220,10 +222,7 @@ impl CloudflareHost<'_> {
     }
 
     fn log(&self, step: &str, error: &str) {
-        let (key, version) = (&self.key, env!("CARGO_PKG_VERSION"));
-        console_log!(
-            r#"{{"alert_id":"{key}","event":"pager","step":"{step}","error":{error:?},"version":"{version}"}}"#
-        );
+        console_log!("{}", log::entry(&self.key, "pager", step, error));
     }
 }
 
@@ -248,6 +247,12 @@ impl Host for CloudflareHost<'_> {
             plan: plan.clone(),
             last_message_until_ms: ended.then(|| at_ms.saturating_add(LAST_MESSAGE_FOR_MS)).or(until_ms),
             lines: lines.saturating_add(1),
+            changed_ms: if cfg!(feature = "test-faults") && self.key.starts_with("old-") {
+                // Two seconds are left of the 30 days.
+                at_ms.saturating_sub(KEEP_MS - 2_000)
+            } else {
+                at_ms
+            },
         };
         let line = Line { at_ms, entry, at };
         // Fixed-width numbers, so that storage order is the order of the history.
@@ -272,8 +277,9 @@ impl Host for CloudflareHost<'_> {
     }
 
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<()> {
-        self.storage.put(&timer_key(timer), due_ms).await?;
-        self.storage.sync().await
+        // Not synced: another request could run during that wait, before the alert is saved. Cloudflare keeps
+        // the order of changes, and holds back every answer and message until they are stored.
+        self.storage.put(&timer_key(timer), due_ms).await
     }
 
     async fn remove_timer(&self, timer: Timer) -> Result<()> {
@@ -344,6 +350,20 @@ impl Host for CloudflareHost<'_> {
         if let Some(mut saved) = self.saved().await? {
             saved.last_message_until_ms = None;
             self.storage.put("alert", saved.write()).await?;
+        }
+        Ok(())
+    }
+
+    async fn changed_ms(&self) -> Result<Option<u64>> {
+        Ok(self.saved().await?.map(|saved| saved.changed_ms))
+    }
+
+    async fn delete(&self) -> Result<()> {
+        // Everything, and not a list of names, so that private text never stays because someone forgot its name.
+        self.storage.delete_all().await?;
+        if cfg!(feature = "test-faults") {
+            let left = self.storage.list().await?.size();
+            self.log("deleted", &format!("{left} left"));
         }
         Ok(())
     }

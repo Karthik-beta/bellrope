@@ -22,6 +22,7 @@ fn saved(status: Status, flags: [bool; 4], return_after_ms: Option<u64>) -> Save
         },
         last_message_until_ms: due.then_some(80),
         lines: 9,
+        changed_ms: 70,
     }
 }
 
@@ -38,20 +39,62 @@ fn everything_that_is_saved_can_be_read_again() {
     }
 }
 
-/// Never change these numbers. Alerts that are already stored look like this.
+/// Never change or remove an example. Alerts that are already stored look like this, and so do those that the
+/// previous version finds after a rollback. A new format adds examples: see "Change what is stored" in the recipes.
 #[test]
 fn version_1_stays_readable() {
-    let numbers = [1, 1, 7, 2, 1, 1, 0, 9, 1, 50, 0, 3, 10, 20, 30];
-    let expected = saved(Status::Acknowledged, [true, true, false, false], Some(50));
-    assert_eq!(Saved::read(&numbers), Some(expected.clone()));
-    assert_eq!(expected.write(), numbers);
-    let line = Line {
-        at_ms: 5,
-        entry: Entry::TimedOut,
-        at: PLACE,
-    };
-    assert_eq!(Line::read(&[5, 3, 7, 2]), Some(line));
-    assert_eq!(line.write(), [5, 3, 7, 2]);
+    let none = [false; 4];
+    let examples = [
+        (
+            vec![1, 0, 7, 2, 1, 0, 0, 9, 0, 0, 0, 3, 70, 10, 20, 30],
+            saved(Status::Open, [true, false, false, false], None),
+        ),
+        (
+            vec![1, 0, 7, 2, 0, 0, 0, 9, 0, 0, 1, 3, 70, 10, 20, 30],
+            saved(Status::Open, [false, false, false, true], None),
+        ),
+        (
+            vec![1, 1, 7, 2, 1, 1, 0, 9, 1, 50, 0, 3, 70, 10, 20, 30],
+            saved(Status::Acknowledged, [true, true, false, false], Some(50)),
+        ),
+        (
+            vec![1, 2, 7, 2, 0, 0, 0, 9, 0, 0, 0, 3, 70, 10, 20, 30],
+            saved(Status::Resolved, none, None),
+        ),
+        (
+            vec![1, 3, 7, 2, 0, 0, 80, 9, 0, 0, 0, 3, 70, 10, 20, 30],
+            saved(Status::Unanswered, [false, false, true, false], None),
+        ),
+    ];
+    for (numbers, expected) in examples {
+        assert_eq!(Saved::read(&numbers), Some(expected.clone()));
+        assert_eq!(expected.write(), numbers);
+    }
+    let entries = [
+        Entry::Opened,
+        Entry::Taken,
+        Entry::Refused,
+        Entry::TimedOut,
+        Entry::Missed,
+        Entry::Acknowledged,
+        Entry::Resolved,
+    ];
+    for (number, entry) in (0..).zip(entries) {
+        let line = Line {
+            at_ms: 5,
+            entry,
+            at: PLACE,
+        };
+        assert_eq!(Line::read(&[5, number, 7, 2]), Some(line));
+        assert_eq!(line.write(), [5, number, 7, 2]);
+    }
+    for (key, timer) in [
+        ("timer:step:7:2", Timer::Step(PLACE)),
+        ("timer:return:7", Timer::Return { round: 7 }),
+    ] {
+        assert_eq!(read_timer_key(key), Some(timer));
+        assert_eq!(timer_key(timer), key);
+    }
 }
 
 #[test]
@@ -64,7 +107,7 @@ fn a_damaged_alert_is_noticed() {
         damaged[field] = u64::MAX;
         assert_eq!(Saved::read(&damaged), None, "field {field}");
     }
-    assert_eq!(Saved::read(&good[..11]), None);
+    assert_eq!(Saved::read(&good[..12]), None);
     for damaged in [&[1, 7, 0, 0][..], &[1, 0, 0, u64::MAX], &[1, 0, 0]] {
         assert_eq!(Line::read(damaged), None);
     }

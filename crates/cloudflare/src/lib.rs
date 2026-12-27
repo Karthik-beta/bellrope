@@ -4,6 +4,7 @@
 //! and `open_alerts`, which are built for WebAssembly, touch the `worker` crate.
 
 pub mod journey;
+pub mod log;
 pub mod pager;
 pub mod plan_file;
 pub mod saved;

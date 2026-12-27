@@ -4,6 +4,7 @@
 //! nothing except the entry.
 
 use crate::engine_object::{number, post};
+use crate::log;
 use worker::{
     console_log, durable_object, event, wasm_bindgen, Date, DurableObject, Env, ListOptions, Method, Request, Response,
     Result, ScheduleContext, ScheduledEvent, State, Stub,
@@ -82,16 +83,16 @@ impl OpenAlerts {
 async fn check(_event: ScheduledEvent, env: Env, context: ScheduleContext) {
     let late = match late(&env).await {
         Ok(late) => late,
-        Err(error) => return log("", "check failed", &error.to_string()),
+        Err(error) => return write_log("", "check failed", &error.to_string()),
     };
     for key in late.lines().map(str::to_owned) {
         let env = env.clone();
         // Side by side, so that an alert with a slow channel doesn't delay the next one.
         context.wait_until(async move {
             match wake(&env, &key).await {
-                Ok(200) => log(&key, "woken late", ""),
-                Ok(status) => log(&key, "not woken", &format!("status {status}")),
-                Err(error) => log(&key, "not woken", &error.to_string()),
+                Ok(200) => write_log(&key, "woken late", ""),
+                Ok(status) => write_log(&key, "not woken", &format!("status {status}")),
+                Err(error) => write_log(&key, "not woken", &error.to_string()),
             }
         });
     }
@@ -106,7 +107,6 @@ async fn wake(env: &Env, key: &str) -> Result<u16> {
     Ok(post(&alert, &format!("/pager/{key}/wake")).await?.status_code())
 }
 
-fn log(key: &str, step: &str, error: &str) {
-    let version = env!("CARGO_PKG_VERSION");
-    console_log!(r#"{{"alert_id":"{key}","event":"check","step":"{step}","error":{error:?},"version":"{version}"}}"#);
+fn write_log(key: &str, step: &str, error: &str) {
+    console_log!("{}", log::entry(key, "check", step, error));
 }

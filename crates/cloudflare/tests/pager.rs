@@ -2,8 +2,8 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{alarm_at, handle, report, wake};
-use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status};
+use bellrope_cloudflare::pager::{alarm_at, handle, report, retry_at, wake, KEEP_MS, RETRY_MS};
+use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use pocket::{now, Crash, Pocket};
 
 fn plan(waits_ms: &[u64], return_after_ms: Option<u64>) -> Plan {
@@ -70,7 +70,8 @@ fn everyone_is_contacted_in_order_and_then_told_that_nobody_answered() {
     run(&host, 100);
     assert_eq!(status(&host), Some(Status::Unanswered));
     assert_eq!((steps(&host).len(), host.last_messages.get()), (2, 1));
-    assert!(host.timers.borrow().is_empty() && host.alarm_ms.get().is_none());
+    assert!(host.timers.borrow().is_empty());
+    assert_eq!(host.alarm_ms.get(), Some(30 + KEEP_MS), "only its deletion is left");
     let place = |step| Place { round: 0, step };
     assert_eq!(
         *host.history.borrow(),
@@ -294,6 +295,160 @@ fn an_alert_whose_alarm_is_always_lost_still_reaches_everyone() {
     }
 }
 
+fn is_empty(host: &Pocket) -> bool {
+    host.saved.borrow().is_none()
+        && host.timers.borrow().is_empty()
+        && host.history.borrow().is_empty()
+        && host.last_message_until_ms.get().is_none()
+        && host.alarm_ms.get().is_none()
+        && host.listed_ms.get().is_none()
+}
+
+/// Each way to end, and a crash after each change on the way there and while it is deleted (KEEP-4).
+#[test]
+fn an_alert_that_ended_is_deleted_after_30_days_and_not_before() {
+    for reply in [None, Some(Answer::Acknowledge), Some(Answer::Resolve)] {
+        for changes in 0..30 {
+            let host = Pocket::default();
+            host.now_ms.set(1_000);
+            receive(&host, &plan(&[10], None)).unwrap();
+            run(&host, 1_005);
+            host.changes_left.set(Some(changes));
+            if let Some(reply) = reply {
+                if answer(&host, reply).is_err() {
+                    host.changes_left.set(None);
+                    answer(&host, reply).unwrap();
+                }
+            }
+            let ended_ms = if reply.is_some() { 1_005 } else { 1_010 };
+            run(&host, ended_ms + KEEP_MS - 1);
+            assert!(host.alert().is_some(), "{reply:?}, crash after {changes} changes");
+            assert!(!host.history.borrow().is_empty());
+            run(&host, ended_ms + KEEP_MS);
+            assert!(is_empty(&host), "{reply:?}, crash after {changes} changes");
+        }
+        // Here the crash comes during the deletion itself.
+        for changes in 0..3 {
+            let host = Pocket::default();
+            receive(&host, &plan(&[10], None)).unwrap();
+            run(&host, 5);
+            if let Some(reply) = reply {
+                answer(&host, reply).unwrap();
+            }
+            run(&host, KEEP_MS);
+            host.changes_left.set(Some(changes));
+            run(&host, 2 * KEEP_MS);
+            assert!(is_empty(&host), "{reply:?}, crash after {changes} changes");
+        }
+    }
+}
+
+#[test]
+fn an_alert_that_still_has_something_to_do_is_never_deleted() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[3 * KEEP_MS], None)).unwrap();
+    run(&host, 2 * KEEP_MS);
+    assert_eq!(status(&host), Some(Status::Open));
+
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], Some(3 * KEEP_MS))).unwrap();
+    run(&host, 5);
+    answer(&host, Answer::Acknowledge).unwrap();
+    run(&host, 2 * KEEP_MS);
+    assert_eq!(status(&host), Some(Status::Acknowledged));
+    // Not even when the timer that brings it back is lost.
+    host.timers.take();
+    now(wake(&host)).unwrap();
+    assert_eq!(status(&host), Some(Status::Acknowledged));
+
+    // Nothing ran for 30 days, and the last message still goes out before the alert is deleted.
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], None)).unwrap();
+    run(&host, 5);
+    host.now_ms.set(10);
+    let timer = Timer::Step(Place { round: 0, step: 0 });
+    now(handle(&host, None, Event::Fired { timer, now_ms: 10 })).unwrap();
+    host.now_ms.set(2 * KEEP_MS);
+    now(wake(&host)).unwrap();
+    assert_eq!((host.last_messages.get(), status(&host)), (1, None));
+}
+
+#[test]
+fn an_alert_that_starts_again_is_not_deleted_at_the_old_time() {
+    let host = Pocket::default();
+    let long = plan(&[KEEP_MS], None);
+    receive(&host, &long).unwrap();
+    answer(&host, Answer::Resolve).unwrap();
+    run(&host, KEEP_MS - 1);
+    receive(&host, &long).unwrap();
+    run(&host, KEEP_MS + 10);
+    assert_eq!(status(&host), Some(Status::Open));
+    answer(&host, Answer::Resolve).unwrap();
+    run(&host, 2 * KEEP_MS + 9);
+    assert_eq!(status(&host), Some(Status::Resolved), "the 30 days start again");
+    run(&host, 2 * KEEP_MS + 10);
+    assert!(is_empty(&host));
+}
+
+/// Its messages stay in the channel, and their buttons name the old round (TEL-2).
+#[test]
+fn a_button_of_a_deleted_alert_does_not_answer_a_new_one_with_the_same_key() {
+    let host = Pocket::default();
+    host.now_ms.set(1_000);
+    receive(&host, &plan(&[10], None)).unwrap();
+    let old = host.alert().unwrap().place;
+    run(&host, 2 * KEEP_MS);
+    assert!(is_empty(&host));
+    receive(&host, &plan(&[10], None)).unwrap();
+    let new = host.alert().unwrap();
+    assert!(new.place.round > old.round);
+    let now_ms = host.now_ms.get();
+    let timer = Timer::Step(old);
+    for reply in [Answer::Acknowledge, Answer::Resolve] {
+        let (round, answer) = (old.round, reply);
+        now(handle(&host, None, Event::Answered { round, answer, now_ms })).unwrap();
+    }
+    now(handle(&host, None, Event::Taken(old))).unwrap();
+    now(handle(&host, None, Event::Fired { timer, now_ms })).unwrap();
+    assert_eq!(host.alert(), Some(new));
+}
+
+/// The first try left a timer for a round that was never saved.
+#[test]
+fn a_repeated_request_after_a_crash_leaves_no_timer_behind() {
+    for changes in 0..3 {
+        let host = Pocket::default();
+        host.now_ms.set(1_000);
+        host.changes_left.set(Some(changes));
+        assert_eq!(receive(&host, &plan(&[10], None)), Err(Crash));
+        host.changes_left.set(None);
+        host.now_ms.set(1_005);
+        receive(&host, &plan(&[10], None)).unwrap();
+        run(&host, 1_100);
+        assert_eq!((steps(&host), status(&host)), (vec![0], Some(Status::Unanswered)));
+        assert!(host.timers.borrow().is_empty());
+    }
+}
+
+/// F-17: the usual wait must not make a step late that ends before it.
+#[test]
+fn after_a_failed_run_a_timer_that_is_due_sooner_still_fires_in_time() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10, RETRY_MS * 2], None)).unwrap();
+    host.changes_left.set(Some(0));
+    assert_eq!(now(wake(&host)), Err(Crash));
+    assert_eq!(now(retry_at(&host)), 10);
+    host.now_ms.set(10);
+    assert_eq!(
+        now(retry_at(&host)),
+        10 + RETRY_MS,
+        "a late timer isn't tried without a pause"
+    );
+    host.changes_left.set(None);
+    now(wake(&host)).unwrap();
+    assert_eq!(now(retry_at(&host)), 10 + RETRY_MS, "nothing is due sooner");
+}
+
 #[test]
 fn an_alarm_is_never_set_to_the_time_that_is_running() {
     let now_ms = 100_000;
@@ -314,4 +469,9 @@ fn an_alarm_that_is_a_minute_late_is_set_again() {
     let now_ms = 100_000;
     assert_eq!(alarm_at(Some(40_000), now_ms + 9, now_ms), None, "it may still come");
     assert_eq!(alarm_at(Some(39_999), now_ms + 9, now_ms), Some(now_ms + 1));
+}
+
+#[test]
+fn an_ended_alert_is_kept_for_thirty_days() {
+    assert_eq!(KEEP_MS, 2_592_000_000);
 }
