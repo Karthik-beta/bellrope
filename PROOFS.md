@@ -18,6 +18,8 @@ What is proven about Bellrope, what is only tested, and what has to be trusted. 
 
 [Quint](https://github.com/quint-co/quint) and Apalache check the model in [`spec/alert.qnt`](spec/alert.qnt) up to ten steps, which is more than its five reachable states need. An accepted alert is never lost, it is counted once, and an alert that is waiting always has a timer. This is about the model. The code is compared with the model by replaying steps from it ([`model.rs`](crates/cloudflare/tests/model.rs)), which is a test and not a proof.
 
+[`spec/engine.qnt`](spec/engine.qnt) models the engine that comes next. TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. No code follows it yet.
+
 ## Only tested
 
 | What | How |

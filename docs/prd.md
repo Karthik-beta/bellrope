@@ -35,9 +35,9 @@ The design rule is **keep the idea, drop the antique**. The name is old, but not
 | Rust for the core, Verus for proofs, Quint for the protocol model | Decided |
 | Phase 0 is project setup only | Decided |
 | Licence, repository, workspace, tool updates and accounts | Decided, see Setup decisions |
-| Library and app split | Leaning towards a library first, not decided |
+| Library and app split | Decided: a library with the smallest app that uses it |
 | Phase 1 onwards: scope, order, dates, launch | Not decided |
-| How the engine behaves, such as what happens when nobody answers | Not decided |
+| How the engine behaves, such as what happens when nobody answers | Decided, see [engine.md](engine.md) |
 
 ## Quality bar
 
@@ -622,3 +622,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.17 | 26 December 2026 | Milestone 1 findings: SKL-5 measurement defined, automatic request logs limited (SKL-8), side-by-side versions covered (SKL-9, DOC-4), Node.js, wasm-bindgen and Binaryen pinned, and two known problems added | Approved by Karthik |
 | 0.18 | 27 December 2026 | End-of-phase review: findings and decisions recorded, scope of visual design corrected, and the version table completed | Decisions delegated by Karthik |
 | 0.19 | 27 December 2026 | Phase 0 closed, with exceptions for what wasn’t met or shown | Approved by Karthik |
+| 0.20 | 27 December 2026 | The engine’s promises, its behaviour and the library split decided | Approved by Karthik |

@@ -438,6 +438,14 @@ export const CASES = [
     expect: /violation|FAILED|failed/,
   },
   {
+    rule: "PRF-6 wrong engine model",
+    check: "model",
+    file: "spec/engine.qnt",
+    find: "place == here(alert)) {\n      // A step",
+    put: "place._1 == alert.round) {\n      // A step",
+    expect: /violation|FAILED|failed/,
+  },
+  {
     rule: "SKL-1 open endpoint",
     check: "journey",
     file: "crates/cloudflare/src/cloudflare.rs",
