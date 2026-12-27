@@ -8,6 +8,8 @@ yanked = "deny"
 [licenses]
 # Each of these fits with MIT and Apache 2.0.
 allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
+# Used by the fuzzing targets only, and never shipped.
+exceptions = [{ crate = "libfuzzer-sys", allow = ["NCSA"] }]
 confidence-threshold = 0.9
 
 [bans]

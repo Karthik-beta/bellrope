@@ -6,7 +6,7 @@ import { changedFiles, isMain, read, root } from "./lib.mjs";
 import { quintEnvironment } from "./model.mjs";
 
 const { coverage } = /** @type {{ coverage: { corePercent: number } }} */ (JSON.parse(read("budgets.json")));
-const PACKAGES = /^(Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json|pnpm-|deny\.toml|budgets\.json)/;
+const PACKAGES = /^(Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json|pnpm-|deny\.toml|fuzz\/Cargo\.|budgets\.json)/;
 const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
 const GATED = /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|budgets\.json)/;
@@ -153,6 +153,14 @@ export const CHECKS = [
     files: PACKAGES,
     slow: true,
     run: ["cargo", "deny", "--locked", "check"],
+    fix: "Use another release or another crate",
+  },
+  {
+    name: "fuzz-policy",
+    group: "supply",
+    files: PACKAGES,
+    slow: true,
+    run: ["cargo", "deny", "--manifest-path", "fuzz/Cargo.toml", "--config", "deny.toml", "--locked", "check"],
     fix: "Use another release or another crate",
   },
   {
