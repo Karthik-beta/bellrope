@@ -26,18 +26,21 @@ jobs:
       contents: read
     outputs:
       groups: ${{ steps.jobs.outputs.groups }}
+      minutes: ${{ steps.jobs.outputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: jobs
-        run: echo "groups=$(node tools/check.mjs jobs)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "groups=$(node tools/check.mjs jobs)" >> "$GITHUB_OUTPUT"
+          echo "minutes=$(node -p 'require("./budgets.json").check.ciMinutes')" >> "$GITHUB_OUTPUT"
 
   check:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     permissions:
       contents: read
     strategy:

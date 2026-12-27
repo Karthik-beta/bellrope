@@ -56,6 +56,23 @@ test("commit messages follow the format and credit no AI tool", () => {
   assert.match(signed("fix: a thing\n\nGenerated with Claude Code") ?? "", /credits an AI tool/);
 });
 
+/** @param {object} budget @returns {string[]} */
+const budgetNames = (budget) =>
+  Object.entries(budget).flatMap(([name, value]) =>
+    name.startsWith("$") ? [] : typeof value === "object" ? budgetNames(/** @type {object} */ (value)) : [name],
+  );
+
+test("every budget is read by a script or by CI", () => {
+  const readers = lines(git("ls-files", "tools/*.mjs", ".github/workflows"))
+    .filter((file) => !file.endsWith(".test.mjs"))
+    .map(read)
+    .join("\n");
+  const unread = budgetNames(/** @type {object} */ (JSON.parse(read("budgets.json")))).filter(
+    (name) => !new RegExp(`\\b${name}\\b`).test(readers),
+  );
+  assert.deepEqual(unread, []);
+});
+
 test("version ranges are found", () => {
   assert.equal(
     looseVersions("mise.toml", '[tools]\nnode = "26"\nrust = { version = "latest" }\npnpm = "12.31.0"').length,
