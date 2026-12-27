@@ -106,9 +106,8 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   // These never get an alarm, so only the check can move them.
   const lost = Array.from({ length: 99 }, (_, at) => `lost-${at}`);
   await Promise.all([...lost, "damaged-1"].map((id) => call("POST", id)));
-  await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"failed"')).catch(
-    () => undefined,
-  );
+  await until("damaged-1", () => output().includes('"alert_id":"damaged-1","event":"pager","step":"failed"'));
+  assert.equal((await call("GET", "damaged-1"))[0], 500);
   assert.equal(sent("lost-0").length, 0, "without the check, nothing happens");
   const waiting = () => lost.filter((id) => !sent(id).some(({ unanswered }) => unanswered));
   for (let runs = 0; runs < 60 && waiting().length > 0; runs += 1) {

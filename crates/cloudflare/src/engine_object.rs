@@ -44,14 +44,8 @@ impl Pager {
             key: self.state.id().name().unwrap_or_default(),
         }
     }
-}
 
-impl DurableObject for Pager {
-    fn new(state: State, env: Env) -> Self {
-        Self { state, env }
-    }
-
-    async fn fetch(&self, request: Request) -> Result<Response> {
+    async fn answer(&self, request: Request) -> Result<Response> {
         let path = request.path();
         let Some((_, wish)) = route(&path) else {
             return Response::error("not found", 404);
@@ -86,6 +80,23 @@ impl DurableObject for Pager {
         // Before the answer, so that nothing is accepted that only one mechanism knows (KEEP-2).
         report(&host).await?;
         host.describe().await
+    }
+}
+
+impl DurableObject for Pager {
+    fn new(state: State, env: Env) -> Self {
+        Self { state, env }
+    }
+
+    /// Every failure is logged and answered, so that the sender knows the alert wasn't accepted.
+    async fn fetch(&self, request: Request) -> Result<Response> {
+        match self.answer(request).await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                self.host().log("failed", &error.to_string());
+                Response::error("this alert can't be read or saved, so nothing was accepted", 500)
+            }
+        }
     }
 
     async fn alarm(&self) -> Result<Response> {
