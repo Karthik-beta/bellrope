@@ -17,12 +17,12 @@ RUN apt-get update -qq \
 WORKDIR /workspace
 COPY mise.toml mise.lock ./
 
-# What the checks of documents need, so that they start quickly (CHK-7). The last stage doesn't build on it,
+# What the checks of documents and scripts need, so that they start quickly (CHK-7). The last stage doesn't build on it,
 # because setup.sh has to show that it installs everything itself. Node.js needs libatomic.
 FROM base AS small
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends libatomic1 \
- && mise install --locked node aqua:crate-ci/typos
+ && mise install --locked node aqua:crate-ci/typos aqua:pnpm/pnpm aqua:zizmorcore/zizmor
 
 FROM base
 COPY tools/setup.sh tools/
