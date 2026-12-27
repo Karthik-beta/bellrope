@@ -458,6 +458,8 @@ export const CASES = [
     check: "mutants",
     file: ADAPTER,
     add: "/// Nothing tests this.\n#[must_use]\npub fn untested(a: u8) -> bool {\n    a > 3\n}",
-    expect: /No test notices/,
+    // One bug that a test catches, and the one that nothing tests. The check itself tries them all.
+    env: { BELLROPE_MUTANTS: "next_count|untested" },
+    expect: /No test notices: .*untested/,
   },
 ];

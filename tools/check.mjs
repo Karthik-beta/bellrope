@@ -7,25 +7,32 @@ import { quintEnvironment } from "./model.mjs";
 
 const { coverage } = /** @type {{ coverage: { corePercent: number } }} */ (JSON.parse(read("budgets.json")));
 const PACKAGES = /^(Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json|pnpm-|deny\.toml|fuzz\/Cargo\.|budgets\.json)/;
-const RUST = /^(crates\/|Cargo\.|rustfmt\.toml)/;
+const RUST = /^(crates\/|Cargo\.)/;
+/** The core never depends on the adapter (ARC-3), so a change to the adapter alone can't affect its proofs. */
+const CORE = /^(crates\/core\/|Cargo\.|budgets\.json$)/;
 const FORMATTED = ["tools", "tests", "*.json", ".oxlintrc.json", ".oxfmtrc.json"];
-const GATED = /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|budgets\.json)/;
-const MODEL = /^(spec|crates)\/|^package\.json$/;
+/** The code that the examples change, and the settings that decide whether a check rejects them. */
+const GATED =
+  /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|pnpm-|budgets\.json|deny\.toml|rustfmt|tsconfig|knip|\.ox|_typos)/;
+const MODEL = /^spec\/|^(package\.json|pnpm-)/;
 const JOURNEY =
   /^(crates|\.claude\/skills|tests\/(skeleton|agents))\/|^(package\.json|mise\.toml|Cargo\.|docs\/guides\/skeleton\.md)/;
 const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
 /** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
 const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";
 const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
+/** Read only by checks that always run. A file that is neither here nor in the `files` of a check runs everything. */
+const TEXT = /^(docs|LICENSES)\/|^([\w-]+\.(md|cff)|LICENSE-[\w-]+|REUSE\.toml|\.editorconfig)$/;
 
 /**
- * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean, env?: () => Record<string, string>, packages?: boolean }} Check
+ * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean, env?: () => Record<string, string>, packages?: boolean, parts?: number }} Check
  */
 
 /**
  * `files` limits a check to matching changes. Without it, the check always runs.
  * `slow` checks run only in CI. `packages` marks a check that uses the JavaScript packages.
- * The `documents` group runs in a small container with only Git, Node.js and typos (CHK-7).
+ * `parts` splits a check over that many jobs of CI. The script gets `--part=K/N`, and does its share.
+ * The `documents` and `scripts` groups run in a small container, so that they answer first (CHK-7).
  * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
  * @type {Check[]}
  */
@@ -39,7 +46,7 @@ export const CHECKS = [
   },
   {
     name: "tools",
-    group: "lint",
+    group: "rust",
     files: /^(mise\.|Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json)/,
     run: ["node", "tools/doctor.mjs"],
     fix: "Run: mise run setup",
@@ -47,7 +54,6 @@ export const CHECKS = [
   {
     name: "self-tests",
     group: "documents",
-    files: /^(tools|\.github|docs)\/|^PROOFS\.md$/,
     run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"],
     fix: "Correct the script, not its test",
   },
@@ -72,15 +78,15 @@ export const CHECKS = [
   },
   {
     name: "ci-security",
-    group: "lint",
+    group: "scripts",
     files: /^\.github\//,
     run: ["zizmor", "--offline", "--quiet", ".github"],
     fix: "Follow the advice for each finding",
   },
   {
     name: "format",
-    group: "lint",
-    files: RUST,
+    group: "rust",
+    files: /^(crates\/|Cargo\.|rustfmt\.toml)/,
     run: ["cargo", "fmt", "--all", "--check"],
     fix: "Run: cargo fmt --all",
   },
@@ -101,7 +107,8 @@ export const CHECKS = [
   {
     name: "unit",
     group: "rust",
-    files: RUST,
+    // The tests replay the Quint models, with the Quint from the JavaScript packages.
+    files: /^(crates\/|Cargo\.|spec\/|package\.json|pnpm-)/,
     run: [
       "cargo",
       "nextest",
@@ -134,8 +141,8 @@ export const CHECKS = [
   },
   {
     name: "coverage",
-    group: "supply",
-    files: RUST,
+    group: "proof",
+    files: CORE,
     slow: true,
     run: [
       "cargo",
@@ -151,7 +158,7 @@ export const CHECKS = [
   },
   {
     name: "crate-policy",
-    group: "supply",
+    group: "proof",
     files: PACKAGES,
     slow: true,
     run: ["cargo", "deny", "--locked", "check"],
@@ -159,7 +166,7 @@ export const CHECKS = [
   },
   {
     name: "fuzz-policy",
-    group: "supply",
+    group: "proof",
     files: PACKAGES,
     slow: true,
     run: ["cargo", "deny", "--manifest-path", "fuzz/Cargo.toml", "--config", "deny.toml", "--locked", "check"],
@@ -167,7 +174,7 @@ export const CHECKS = [
   },
   {
     name: "supply",
-    group: "supply",
+    group: "proof",
     files: PACKAGES,
     slow: true,
     packages: true,
@@ -197,7 +204,7 @@ export const CHECKS = [
   {
     name: "wasm",
     group: "rust",
-    files: RUST,
+    files: /^(crates\/core\/|Cargo\.)/,
     slow: true,
     run: ["cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown", "-p", "bellrope-core"],
     fix: "The core must build without Verus and without system access",
@@ -232,7 +239,7 @@ export const CHECKS = [
   },
   {
     name: "model",
-    group: "model",
+    group: "proof",
     files: MODEL,
     slow: true,
     packages: true,
@@ -254,6 +261,7 @@ export const CHECKS = [
     group: "mutants",
     files: RUST,
     slow: true,
+    parts: 3,
     run: ["node", "tools/mutants.mjs"],
     fix: "Add a test that fails for the change shown",
   },
@@ -262,23 +270,15 @@ export const CHECKS = [
     group: "gates",
     files: GATED,
     slow: true,
+    parts: 3,
     packages: true,
-    run: ["node", "tools/gates.mjs", "--quick"],
-    fix: "Repair the check that accepted a broken example. Don't remove the example",
-  },
-  {
-    name: "gates-slow",
-    group: "gates-slow",
-    files: GATED,
-    slow: true,
-    packages: true,
-    run: ["node", "tools/gates.mjs", "--slow"],
+    run: ["node", "tools/gates.mjs"],
     fix: "Repair the check that accepted a broken example. Don't remove the example",
   },
   {
     name: "proof",
     group: "proof",
-    files: RUST,
+    files: CORE,
     run: ["node", "tools/proofs.mjs"],
     quick: ["node", "tools/proofs.mjs", "--quick"],
     fix: "Correct the code. Weakening the contract needs approval",
@@ -291,15 +291,37 @@ export const CHECKS = [
  */
 const applies = (check, changed) => !check.files || changed.some((file) => check.files?.test(file));
 
-/** Groups that CI must run for these files. Changes to shared tooling run everything.
+/** The checks that CI must run for these files. Shared tooling and files that nobody listed run everything.
  * @param {string[]} changed */
-export const groupsFor = (changed) => [
+export const checksFor = (changed) => {
+  const known = (/** @type {string} */ file) => TEXT.test(file) || CHECKS.some((check) => check.files?.test(file));
+  return changed.some((file) => SHARED.test(file) || !known(file))
+    ? CHECKS
+    : CHECKS.filter((check) => applies(check, changed));
+};
+
+/** The jobs of CI for these checks, one for each part: "rust", "gates-1-of-3".
+ * @param {Check[]} checks */
+export const groupsOf = (checks) => [
   ...new Set(
-    CHECKS.filter((check) => changed.some((file) => SHARED.test(file)) || applies(check, changed)).map(
-      (check) => check.group,
+    checks.flatMap(({ group, parts = 1 }) =>
+      parts === 1 ? [group] : Array.from({ length: parts }, (_, at) => `${group}-${at + 1}-of-${parts}`),
     ),
   ),
 ];
+
+/** The checks of one job, each with the command for its part. An unknown job has none.
+ * @param {string} job
+ * @param {Check[]} [affected] leaves out what the change can't affect */
+export function checksIn(job, affected = CHECKS) {
+  if (!groupsOf(CHECKS).includes(job)) return [];
+  const [, group = job, at, parts] = job.match(/^(.+)-(\d+)-of-(\d+)$/) ?? [];
+  const chosen = affected.filter((check) => check.group === group);
+  const needsPackages = chosen.some((check) => check.packages);
+  return CHECKS.filter((check) => chosen.includes(check) || (needsPackages && check.name === "packages")).map((check) =>
+    at && check.group === group ? Object.assign({}, check, { run: [...check.run, `--part=${at}/${parts}`] }) : check,
+  );
+}
 
 /** The end of a long log, short enough that a whole failure stays within 40 lines.
  * @param {string} log */
@@ -314,8 +336,9 @@ export const tail = (log, most = 34) =>
 /** @param {string[]} args */
 function main([mode, flag, group]) {
   if (mode === "jobs") {
-    const all = [...new Set(CHECKS.map((check) => check.group))];
-    console.log(JSON.stringify(process.env.CHECK_ALL === "true" ? all : groupsFor(changedFiles())));
+    const chosen = process.env.CHECK_ALL === "false" ? checksFor(changedFiles()) : CHECKS;
+    const skipped = CHECKS.filter((check) => !chosen.includes(check)).map((check) => check.name);
+    console.log(`groups=${JSON.stringify(groupsOf(chosen))}\nskipped=${skipped.join(", ") || "none"}`);
     return;
   }
   let selected = CHECKS;
@@ -323,9 +346,7 @@ function main([mode, flag, group]) {
     const changed = changedFiles();
     selected = CHECKS.filter((check) => !check.slow && applies(check, changed));
   } else if (mode === "full" && flag === "--group") {
-    const chosen = CHECKS.filter((check) => check.group === group);
-    const needsPackages = chosen.some((check) => check.packages);
-    selected = CHECKS.filter((check) => check.group === group || (needsPackages && check.name === "packages"));
+    selected = checksIn(group ?? "", process.env.CHECK_ALL === "false" ? checksFor(changedFiles()) : CHECKS);
   } else if (mode === "only") {
     selected = CHECKS.filter((check) => check.name === flag);
   } else if (mode !== "full" || flag) {
@@ -350,7 +371,7 @@ function main([mode, flag, group]) {
       process.exit(1);
     }
   }
-  const left = CHECKS.filter((check) => !selected.includes(check)).map((check) => check.name);
+  const left = CHECKS.filter(({ name }) => !selected.some((check) => check.name === name)).map((check) => check.name);
   const rest = left.length ? `. Not run, left for CI: ${left.join(", ")}` : "";
   console.log(
     `Passed in ${((Date.now() - started) / 1000).toFixed(1)} s: ${selected.map((check) => check.name).join(", ")}${rest}`,

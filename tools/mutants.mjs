@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { git, isMain, lines, read, report, root } from "./lib.mjs";
+import { git, isMain, lines, part, read, report, root } from "./lib.mjs";
 
 /**
  * cargo-mutants can't see inside `verus!`, and would report success after testing nothing.
@@ -19,7 +19,16 @@ export const withoutProofs = (text) =>
     .replace(/-> \(\w+: (.+?)\)(?=\n)/g, "-> $1")
     .replace("use vstd::prelude::*;\n", "");
 
+/** How many of `total` bugs part `at` tries, when they are dealt out in turn.
+ * @param {number} total
+ * @param {number} at
+ * @param {number} parts */
+export const dealt = (total, at, parts) => Math.ceil((total - at + 1) / parts);
+
 if (isMain(import.meta.url)) {
+  const [at, parts] = part(process.argv);
+  // Only the broken example in tests/gates sets this. It needs one bug to be missed, not every bug again.
+  const only = process.env.BELLROPE_MUTANTS;
   const copy = join(root, "target", "mutants");
   const sources = lines(git("ls-files", "crates/core/src"));
   for (const name of ["crates", "spec", "mutants.out"]) rmSync(join(copy, name), { recursive: true, force: true });
@@ -31,27 +40,36 @@ if (isMain(import.meta.url)) {
   for (const source of sources) writeFileSync(join(copy, source), withoutProofs(read(source)));
   // Only tests that need no other tool: the proofs and the model have checks of their own.
   for (const test of ["model", "engine"]) rmSync(join(copy, `crates/cloudflare/tests/${test}.rs`));
-  const run = spawnSync(
-    "cargo",
-    [
-      "mutants",
-      "--in-place",
-      "--test-tool",
-      "nextest",
-      "--test-workspace",
-      "true",
-      ...sources.flatMap((source) => ["--file", source]),
-      "--file",
-      "crates/cloudflare/src/journey.rs",
-      "--file",
-      "crates/cloudflare/src/pager.rs",
-      "--file",
-      "crates/cloudflare/src/saved.rs",
-      "--no-shuffle",
-      "--colors",
-      "never",
-    ],
-    { cwd: copy, encoding: "utf8", env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target") } },
+  const cargo = (/** @type {string[]} */ ...args) =>
+    spawnSync("cargo", ["mutants", ...args, ...choice], {
+      cwd: copy,
+      encoding: "utf8",
+      env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target") },
+    });
+  const choice = [
+    ...sources.flatMap((source) => ["--file", source]),
+    "--file",
+    "crates/cloudflare/src/journey.rs",
+    "--file",
+    "crates/cloudflare/src/pager.rs",
+    "--file",
+    "crates/cloudflare/src/saved.rs",
+    "--colors",
+    "never",
+    ...(only ? ["--re", only] : []),
+  ];
+  const total = lines(cargo("--list").stdout ?? "").length;
+  const run = cargo(
+    "--in-place",
+    "--test-tool",
+    "nextest",
+    "--test-workspace",
+    "true",
+    "--no-shuffle",
+    "--sharding",
+    "round-robin",
+    "--shard",
+    `${at - 1}/${parts}`,
   );
   console.log(run.stdout, run.stderr);
   const list = (/** @type {string} */ name) => {
@@ -59,7 +77,11 @@ if (isMain(import.meta.url)) {
     return existsSync(file) ? lines(readFileSync(file, "utf8")) : [];
   };
   const caught = [...list("caught"), ...list("timeout")];
+  const tried = caught.length + list("missed").length + list("unviable").length;
   report([
+    ...(tried === dealt(total, at, parts)
+      ? []
+      : [`Tried ${tried} of the ${dealt(total, at, parts)} bugs in this part`]),
     ...list("missed").map((mutant) => `No test notices: ${mutant}`),
     ...(caught.some((mutant) => mutant.includes("core"))
       ? []
