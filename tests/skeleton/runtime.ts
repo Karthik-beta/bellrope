@@ -16,6 +16,13 @@ let runtime: ChildProcess | undefined;
 
 /** Everything that the runtime printed, across restarts. */
 export const output = (): string => log;
+/** The latest lines without the requests, which would push everything else out of CI's short log. */
+export const recent = (): string =>
+  log
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.includes("[wrangler:info]") && !line.includes("env."))
+    .slice(-12)
+    .join("\n");
 /** The address, which changes with each start. */
 export const address = (): string => url;
 
