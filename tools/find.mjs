@@ -136,4 +136,8 @@ if (isMain(import.meta.url)) {
       `${hook ? "Possibly related in this project:\n" : ""}${found.map((entry) => show(entry, exact.length > 0 ? 2000 : 160)).join("\n")}`,
     );
   else if (!hook) console.log("Nothing found. Try other words, or read AGENTS.md");
+  if (hook)
+    console.log(
+      "If this is a new request, start your answer with a task card: Goal, Files, Done when, Left alone (AGT-12). Write one for a question or a small job too.",
+    );
 }

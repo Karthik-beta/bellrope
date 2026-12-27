@@ -7,6 +7,7 @@ import { mismatches, pins } from "./doctor.mjs";
 import { brokenLinks, codeProblems, rewritten, wrongCommands } from "./documents.mjs";
 import { index, search } from "./find.mjs";
 import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
+import { finding } from "./finish.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { read } from "./lib.mjs";
@@ -323,6 +324,10 @@ test("protected files are closed until the maintainer opens them", () => {
   assert.equal(refusal({ ...edit, tool_name: "Read" }, false), undefined);
   assert.equal(refusal({ tool_name: "Write", tool_input: { file_path: "README.md" } }, false), undefined);
   assert.ok(refusal({ tool_name: "Read", tool_input: { file_path: "crates/cloudflare/.dev.vars" } }, true));
+  const commit = { tool_name: "Bash", tool_input: { command: "git add -A && git commit -s -m 'ci: x'" } };
+  assert.match(refusal(commit, false, ["tools/check.mjs", "README.md"]) ?? "", /tools\/ is protected/);
+  assert.equal(refusal(commit, true, ["tools/check.mjs"]), undefined);
+  assert.equal(refusal(commit, false, ["README.md"]), undefined);
   const settings = /** @type {{ sandbox: { filesystem: { denyWrite: string[] } } }} */ (
     JSON.parse(read(".claude/settings.json"))
   );
@@ -330,4 +335,10 @@ test("protected files are closed until the maintainer opens them", () => {
     settings.sandbox.filesystem.denyWrite,
     PROTECTED.map((path) => `./${path.replace(/\/$/, "")}`),
   );
+});
+
+test("a protected file changed by any other way is noticed at the end", () => {
+  assert.match(finding(["tools/check.mjs", "README.md"], false) ?? "", /tools\/ is protected/);
+  assert.equal(finding(["tools/check.mjs"], true), undefined);
+  assert.equal(finding(["README.md"], false), undefined);
 });

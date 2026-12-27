@@ -21,3 +21,4 @@
 - The dev container needs about five minutes to build when its tools changed, and about one minute otherwise.
 - `cargo fmt` doesn't format code inside `verus!` blocks. `verusfmt` would, and isn't in the approved list.
 - The wait for new releases covers crates and npm packages, not the tools in `mise.toml`.
+- Code navigation (AGT-14) loads from `.claude/skills/navigation` once the folder is trusted. A session started with `-p` in a folder that was never trusted has none, and says nothing about it.
