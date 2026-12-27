@@ -1,0 +1,11 @@
+# An example with made-up names. Copy it to plan.txt, which Git ignores, and change it.
+
+# Who is contacted, in this order, and how long each one has to answer.
+step alex 5m
+step sam 10m
+
+# The steps run three times in all. Then the alert is unanswered.
+repeat 3
+
+# An acknowledged alert that isn't resolved comes back after this time.
+return after 4h

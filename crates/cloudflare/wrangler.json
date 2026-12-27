@@ -6,7 +6,7 @@
   "preview_urls": false,
   "build": { "command": "node ../../tools/worker.mjs build" },
   "secrets": { "required": ["ALERT_SECRET"] },
-  "vars": { "PLAN_WAITS_MS": "300000,300000,300000", "CHANNEL_URL": "" },
+  "vars": { "PLAN": "", "CHANNEL_URL": "" },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [

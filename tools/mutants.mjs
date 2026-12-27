@@ -46,6 +46,8 @@ if (isMain(import.meta.url)) {
       "--file",
       "crates/cloudflare/src/pager.rs",
       "--file",
+      "crates/cloudflare/src/plan_file.rs",
+      "--file",
       "crates/cloudflare/src/saved.rs",
       "--no-shuffle",
       "--colors",

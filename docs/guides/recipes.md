@@ -67,10 +67,11 @@ An accepted decision is never rewritten. Write a new record, and mark the old on
 Only the maintainer deploys, or approves it for one session. The commands read `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment.
 
 1. Put the secret in a file outside the repository: `{"ALERT_SECRET":"..."}`.
-2. Run `mise run deploy -- --secrets-file FILE`. Later deployments keep the secret, so they don't need the option.
-3. Follow [the usage guide](skeleton.md) with the address that the command prints.
+2. Write the plan in `crates/cloudflare/plan.txt`, as [the plan guide](plan.md) says. A bad plan stops the deployment before it starts.
+3. Run `mise run deploy -- --secrets-file FILE`. Later deployments keep the secret, so they don't need the option.
+4. Follow [the usage guide](skeleton.md) with the address that the command prints.
 
-- **Go back:** `mise run rollback` returns to the previous version. Saved alerts stay.
+- **Go back:** `mise run rollback` returns to the previous version, with the plan it had. Saved alerts stay.
 - **When Cloudflare refuses to go back:** this happens after a change to the list of Durable Object classes. Correct the code and deploy again, and keep the old class until no version uses it.
 - **Remove everything:** `mise run destroy` deletes the Worker and every saved alert. This can't be undone. If the token can't read key-value storage, the command ends with `Authentication error`, although the Worker is already gone.
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
