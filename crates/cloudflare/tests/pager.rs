@@ -1,0 +1,185 @@
+//! One alert from start to end, in memory and without real waiting, with a crash after every change.
+
+mod pocket;
+
+use bellrope_cloudflare::pager::{handle, wake};
+use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status};
+use pocket::{now, Crash, Pocket};
+
+fn plan(waits_ms: &[u64], return_after_ms: Option<u64>) -> Plan {
+    Plan {
+        waits_ms: waits_ms.to_vec(),
+        return_after_ms,
+    }
+}
+
+fn receive(host: &Pocket, plan: &Plan) -> Result<Option<Alert>, Crash> {
+    let now_ms = host.now_ms.get();
+    now(handle(host, Some(plan), Event::Received { now_ms }))
+}
+
+fn answer(host: &Pocket, answer: Answer) -> Result<Option<Alert>, Crash> {
+    let round = host.alert().map_or(0, |alert| alert.place.round);
+    let now_ms = host.now_ms.get();
+    now(handle(host, None, Event::Answered { round, answer, now_ms }))
+}
+
+/// Runs the program whenever its alarm is due, until `until_ms`. A crash starts it again, as Cloudflare does.
+fn run(host: &Pocket, until_ms: u64) {
+    for _ in 0..200 {
+        let Some(alarm_ms) = host.alarm_ms.get().filter(|alarm_ms| *alarm_ms <= until_ms) else {
+            host.now_ms.set(until_ms);
+            return;
+        };
+        host.now_ms.set(host.now_ms.get().max(alarm_ms));
+        host.alarm_ms.set(None);
+        if let Ok(next) = now(wake(host)) {
+            // A request can have asked for an earlier wake in the meantime.
+            let next = next.into_iter().chain(host.alarm_ms.get()).min();
+            host.alarm_ms.set(next);
+        } else {
+            host.changes_left.set(None);
+            host.alarm_ms.set(Some(host.now_ms.get()));
+        }
+    }
+    unreachable!("the program never comes to rest");
+}
+
+fn steps(host: &Pocket) -> Vec<u32> {
+    host.messages.borrow().iter().map(|place| place.step).collect()
+}
+
+fn status(host: &Pocket) -> Option<Status> {
+    host.alert().map(|alert| alert.status)
+}
+
+#[test]
+fn everyone_is_contacted_in_order_and_then_told_that_nobody_answered() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10, 20], None)).unwrap();
+    assert!(steps(&host).is_empty(), "the sender doesn't wait for the message");
+    run(&host, 9);
+    assert_eq!(steps(&host), [0]);
+    run(&host, 29);
+    assert_eq!((steps(&host), status(&host)), (vec![0, 1], Some(Status::Open)));
+    run(&host, 100);
+    assert_eq!(status(&host), Some(Status::Unanswered));
+    assert_eq!((steps(&host).len(), host.last_messages.get()), (2, 1));
+    assert!(host.timers.borrow().is_empty() && host.alarm_ms.get().is_none());
+    let place = |step| Place { round: 0, step };
+    assert_eq!(
+        *host.history.borrow(),
+        [
+            (Entry::Opened, place(0)),
+            (Entry::Taken, place(0)),
+            (Entry::TimedOut, place(0)),
+            (Entry::Taken, place(1)),
+            (Entry::TimedOut, place(1)),
+        ]
+    );
+}
+
+#[test]
+fn a_refused_message_leads_to_the_next_person_without_waiting() {
+    let host = Pocket::default();
+    host.refuses.borrow_mut().extend([0, 1]);
+    receive(&host, &plan(&[1_000, 1_000, 1_000], None)).unwrap();
+    run(&host, 0);
+    assert_eq!(steps(&host), [0, 1, 2]);
+}
+
+#[test]
+fn after_an_answer_nobody_else_is_contacted() {
+    for reply in [Answer::Acknowledge, Answer::Resolve] {
+        let host = Pocket::default();
+        receive(&host, &plan(&[10, 10], None)).unwrap();
+        run(&host, 5);
+        answer(&host, reply).unwrap();
+        run(&host, 1_000);
+        assert_eq!((steps(&host), host.last_messages.get()), (vec![0], 0));
+        assert!(host.timers.borrow().is_empty());
+    }
+}
+
+#[test]
+fn an_answer_before_the_first_message_stops_it() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], None)).unwrap();
+    answer(&host, Answer::Resolve).unwrap();
+    run(&host, 1_000);
+    assert_eq!(steps(&host), [0; 0]);
+}
+
+#[test]
+fn an_acknowledged_alert_comes_back_and_a_resolved_one_does_not() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], Some(50))).unwrap();
+    run(&host, 5);
+    answer(&host, Answer::Acknowledge).unwrap();
+    run(&host, 54);
+    assert_eq!(status(&host), Some(Status::Acknowledged));
+    run(&host, 55);
+    assert_eq!((status(&host), steps(&host).len()), (Some(Status::Open), 2));
+    answer(&host, Answer::Resolve).unwrap();
+    run(&host, 1_000);
+    assert_eq!((status(&host), steps(&host).len()), (Some(Status::Resolved), 2));
+}
+
+#[test]
+fn an_open_alert_keeps_its_plan_and_a_new_round_takes_the_new_one() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10], None)).unwrap();
+    receive(&host, &plan(&[10, 10, 10], None)).unwrap();
+    run(&host, 10);
+    assert_eq!((steps(&host).len(), status(&host)), (1, Some(Status::Unanswered)));
+    receive(&host, &plan(&[10, 10, 10], None)).unwrap();
+    run(&host, 1_000);
+    assert_eq!(steps(&host).len(), 4);
+}
+
+/// Where the crash comes: after this many changes, counted from the start of the alert.
+#[test]
+fn a_crash_after_any_change_loses_no_alert_and_skips_nobody() {
+    for return_after_ms in [None, Some(5)] {
+        for changes in 0..40 {
+            let host = Pocket::default();
+            let plan = plan(&[10, 10, 10], return_after_ms);
+            host.refuses.borrow_mut().insert(1);
+            host.changes_left.set(Some(changes));
+            if receive(&host, &plan).is_err() {
+                // The sender got no "accepted", so it sends again.
+                host.changes_left.set(None);
+                receive(&host, &plan).unwrap();
+            }
+            run(&host, 1_000);
+            assert_eq!(status(&host), Some(Status::Unanswered), "crash after {changes} changes");
+            let mut reached = steps(&host);
+            reached.dedup();
+            assert_eq!(reached, [0, 1, 2], "crash after {changes} changes");
+            assert!(
+                (1..=2).contains(&host.last_messages.get()),
+                "crash after {changes} changes"
+            );
+            assert!(host.timers.borrow().is_empty(), "crash after {changes} changes");
+        }
+    }
+}
+
+#[test]
+fn a_crash_while_answering_keeps_the_alert_until_the_answer_is_repeated() {
+    for changes in 0..4 {
+        let host = Pocket::default();
+        receive(&host, &plan(&[10, 10], Some(50))).unwrap();
+        run(&host, 5);
+        host.changes_left.set(Some(changes));
+        let crashed = answer(&host, Answer::Acknowledge).is_err();
+        host.changes_left.set(None);
+        if crashed && status(&host) == Some(Status::Open) {
+            run(&host, 15);
+            assert_eq!(steps(&host), [0, 1], "the next person is still contacted");
+        } else {
+            run(&host, 54);
+            assert_eq!((status(&host), steps(&host)), (Some(Status::Acknowledged), vec![0]));
+        }
+    }
+}

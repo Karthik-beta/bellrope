@@ -43,6 +43,8 @@ if (isMain(import.meta.url)) {
       ...sources.flatMap((source) => ["--file", source]),
       "--file",
       "crates/cloudflare/src/journey.rs",
+      "--file",
+      "crates/cloudflare/src/pager.rs",
       "--no-shuffle",
       "--colors",
       "never",
