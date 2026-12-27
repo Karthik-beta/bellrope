@@ -1,6 +1,7 @@
 // Sends made-up alerts to a deployed test Worker, and compares what they cost with the free plan (KEEP-5, F-19).
 // Usage: measure.mjs FILE [--alerts 1000] [--gap-ms 1000] [--wait-minutes 80] [--steps 3] [--share 0.5] [--secrets-file FILE]
 // FILE keeps what was sent. Run it again with the same FILE to repeat only the report.
+// --send-only stops before the report, and needs no Cloudflare token. measure.yml sends that way in CI.
 // ALERT_URL, SENDERS, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID come from the environment or the secrets file.
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -243,7 +244,7 @@ export const caller = (address, secrets) => async (method, path, text) => {
   }
 };
 
-const NAMES = /** @type {const} */ (["ALERT_URL", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
+const REPORT_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
 /** One secret for each sender that is only for measuring, so that a real sender's limit is never used up.
  * @param {unknown} list the lines of SENDERS, each with a name and a secret */
@@ -255,8 +256,9 @@ function measuringSecrets(list) {
 
 /** Reads the four settings. A message names a setting, and never repeats its value.
  * @param {Record<string, string | undefined>} environment
- * @param {string} [file] the text of the secrets file */
-export function readSettings(environment, file = "{}") {
+ * @param {string} [file] the text of the secrets file
+ * @param {boolean} [sendOnly] without the token and the account, which only the report needs */
+export function readSettings(environment, file = "{}", sendOnly = false) {
   /** @type {Record<string, unknown>} */
   let saved;
   try {
@@ -264,7 +266,7 @@ export function readSettings(environment, file = "{}") {
   } catch {
     throw new Error("The secrets file isn't JSON"); // the original message would quote it
   }
-  const [address, token, account] = NAMES.map((name) => {
+  const [address, token, account] = ["ALERT_URL", ...(sendOnly ? [] : REPORT_NAMES)].map((name) => {
     const value = environment[name] ?? saved[name];
     if (typeof value !== "string" || !/^[\x21-\x7e]+$/.test(value)) throw new Error(`${name} is missing or unusable`);
     return value;
@@ -303,6 +305,7 @@ if (isMain(import.meta.url)) {
       steps: { ...text, default: "3" },
       share: { ...text, default: "0.5" },
       "secrets-file": text,
+      "send-only": { type: "boolean", default: false },
     },
   });
   const [file] = positionals;
@@ -324,6 +327,7 @@ if (isMain(import.meta.url)) {
   const { address, secrets, token, account, script } = readSettings(
     process.env,
     settings ? readFileSync(settings, "utf8") : undefined,
+    values["send-only"],
   );
 
   let sent = earlier(file);
@@ -341,6 +345,7 @@ if (isMain(import.meta.url)) {
     sent = await send({ script, alerts, gapMs, waitMs: wait * MINUTE_MS }, caller(address, secrets), sleep);
     writeFileSync(file, JSON.stringify(sent));
   }
+  if (values["send-only"]) process.exit();
 
   await sleep(Math.max(0, Date.parse(sent.to) + LATE_MS - Date.now()));
   let use = await fetchUsed(sent, account, token);

@@ -1,0 +1,44 @@
+name: Measure
+
+# Sends made-up alerts to a deployed test Worker for about two and a half hours (KEEP-5).
+# It has no Cloudflare token: the report is made afterwards from the file that this keeps.
+on:
+  workflow_dispatch:
+    inputs:
+      alerts:
+        description: How many made-up alerts to send
+        default: "1000"
+      wait-minutes:
+        description: How long to wait before each alert is read
+        default: "80"
+
+permissions: {}
+
+# Two runs at once would share the senders' limits and the free plan.
+concurrency:
+  group: measure
+
+jobs:
+  send:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Send the alerts
+        env:
+          ALERT_URL: ${{ secrets.MEASURE_URL }}
+          SENDERS: ${{ secrets.MEASURE_SENDERS }}
+          ALERTS: ${{ inputs.alerts }}
+          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        run: node tools/measure.mjs sent.json --send-only --alerts "$ALERTS" --wait-minutes "$WAIT_MINUTES"
+      # It holds made-up keys, times and results, and no secret.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sent
+          path: sent.json
+          retention-days: 7
+          if-no-files-found: error
