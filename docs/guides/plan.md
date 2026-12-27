@@ -2,7 +2,7 @@
 
 A plan says who is contacted about an alert, in which order, and how long each person has to answer. It is one text file, `crates/cloudflare/plan.txt`, and it is deployed with the Worker.
 
-For now, messages say only which step they belong to. The names are used once Telegram is connected.
+Each person connects to the bot once, with a code for their name. [The recipe](recipes.md#connect-a-person) says how. A step for someone who hasn't connected is skipped at once, as if Telegram had refused the message.
 
 ## Start
 
@@ -29,7 +29,7 @@ Each line holds one instruction. `#` starts a comment, and empty lines are allow
 | `repeat N` | How many times the steps run in all | 1 to 3, given once. Without it, they run once |
 | `return after WAIT` | When an acknowledged alert that isn't resolved starts again | Given once. Without it, the alert never comes back |
 
-- **A name** has lower-case letters, digits and hyphens.
+- **A name** has lower-case letters, digits and hyphens. It is shown to the others when that person answers.
 - **A wait** is a whole number with `s`, `m` or `h`, from `10s` to `24h`.
 
 ## Why these limits

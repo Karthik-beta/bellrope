@@ -1,11 +1,12 @@
 # Threat model
 
-A first list of what could go wrong on purpose. It covers Phase 0: a public repository, one fake alert and no users.
+A list of what could go wrong on purpose. It covers a public repository, the example, and alerts that go to people through Telegram.
 
 ## What is worth protecting
 
 - Alerts: none may be lost, invented or changed.
 - The Cloudflare account and its token.
+- Texts, names and chat numbers: they are private.
 - What people run: the code and the tools that build it.
 
 ## Threats
@@ -19,7 +20,10 @@ A first list of what could go wrong on purpose. It covers Phase 0: a public repo
 | THR-5 | An agent weakens a check to make it pass | Protected paths must be listed (CHT-1), removed tests need a reason (CHT-2), and each check has a broken example (CHK-6) | Contracts can be too weak from the start. A person has to read them |
 | THR-6 | A hostile pull request runs code in CI | CI for pull requests has read-only access and no secrets. zizmor checks the workflows (CI-2) | It can waste CI time |
 | THR-7 | The maintainer's GitHub token or the Cloudflare token leaks | Neither is in the repository or the dev container, and the Cloudflare token expires | With the GitHub token, someone can change the rules and merge. With the Cloudflare token, someone can replace or delete the Worker |
+| THR-8 | A stranger finds the bot, writes to it or presses a button | Only people in the alert's plan can answer, and a stranger learns nothing about the alert (TEL-3). Only the owner makes codes. Each has 80 random bits, works once, and ends after 15 minutes (TEL-6). A wrong one gets no reply and saves nothing | Each message to the bot is a request to the Worker. Enough of them could use up the free plan's daily requests, and stop every alert. Whoever gets someone's code first is connected in their place, and the test message then doesn't reach the right person |
+| THR-9 | Someone pretends to be Telegram | Each request must carry `TELEGRAM_SECRET`, compared in constant time. A secret of fewer than 32 characters is refused | The secret reaches Telegram through `setWebhook`, so Telegram knows it |
+| THR-10 | The bot's token leaks | It is a secret of the Worker. No request to Telegram has its address or its error logged, and a test reads the log for it | With the token, someone can write to people as the bot, and can move the bot's updates to their own server. They then see the texts of alerts whose buttons are pressed, and answers no longer reach Bellrope, so it goes on contacting people. They can't answer an alert, because that needs `TELEGRAM_SECRET`. Replace the token as [the recipe](guides/recipes.md#deploy-the-skeleton) says |
 
 ## Not covered yet
 
-Real alerts, notification channels, sign-in and many users. Each needs a new look at this page before it is built.
+Channels other than Telegram, sign-in and many users. Each needs a new look at this page before it is built.

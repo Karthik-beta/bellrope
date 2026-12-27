@@ -42,7 +42,7 @@ Common jobs, step by step. Each one ends with what "done" means. For every job, 
 
 Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).
 
-What is stored: the numbers in `crates/cloudflare/src/saved.rs`, the names `alert`, `line:` and `timer:` in `engine_object.rs`, and `open:` in `open_alerts.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
+What is stored: the numbers in `crates/cloudflare/src/saved.rs`, the names `alert`, `line:`, `timer:`, `key`, `text`, `names`, `answer`, `told` and `message:` in `engine_object.rs`, `open:` in `open_alerts.rs`, and `people` in `telegram_object.rs`. The data of a button that was sent is as permanent: `Button` in `telegram.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
 
 1. **First release: read both, write the old one.** `Saved::read` learns version 2 and still reads version 1. A field that version 1 doesn't have gets a value that changes nothing. `Saved::write` stays as it is.
 2. Add fixed examples of version 2 next to `version_1_stays_readable` in `crates/cloudflare/tests/saved.rs`. Never change or remove an example.
@@ -82,18 +82,69 @@ An accepted decision is never rewritten. Write a new record, and mark the old on
 
 Only the maintainer deploys, or approves it for one session. The commands read `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment.
 
-1. Put the secret in a file outside the repository: `{"ALERT_SECRET":"...","SENDERS":"backup SECRET\ndisk SECRET"}`. `SENDERS` has a line for each sender: its name, a space, and a secret of at least 32 characters. Make each with `openssl rand -hex 32`.
-2. Write the plan in `crates/cloudflare/plan.txt`, as [the plan guide](plan.md) says. A bad plan stops the deployment before it starts.
-3. Run `mise run deploy -- --secrets-file FILE`. Later deployments keep the secrets, so they don't need the option.
-4. Follow [the usage guide](skeleton.md) with the address that the command prints.
+1. Create a bot: send `/newbot` to [@BotFather](https://t.me/BotFather) in Telegram. It answers with the bot's token.
+2. Put the secrets in a file outside the repository. Make each one, except the token, with `openssl rand -hex 32`. The deployment is refused if one is missing.
+
+   ```json
+   {
+     "ALERT_SECRET": "...",
+     "SENDERS": "backup SECRET\ndisk SECRET",
+     "OWNER_SECRET": "...",
+     "TELEGRAM_TOKEN": "...",
+     "TELEGRAM_SECRET": "..."
+   }
+   ```
+
+   `SENDERS` has a line for each sender: its name, a space, and a secret of at least 32 characters. `OWNER_SECRET` lets you connect people, and must not be a sender's. `TELEGRAM_SECRET` shows that a request comes from Telegram.
+3. Write the plan in `crates/cloudflare/plan.txt`, as [the plan guide](plan.md) says. A bad plan stops the deployment before it starts.
+4. Run `mise run deploy -- --secrets-file FILE`. Later deployments keep the secrets, so they don't need the option.
+5. Tell Telegram where the Worker is, once. This reads the secrets from the file, so that they stay out of the shell's history. Put the address that the command printed in `URL`:
+
+   ```sh
+   FILE=secrets.json URL=https://bellrope.example node --input-type=module -e '
+     import { readFileSync } from "node:fs";
+     const { TELEGRAM_TOKEN, TELEGRAM_SECRET } = JSON.parse(readFileSync(process.env.FILE, "utf8"));
+     const body = new URLSearchParams({
+       url: `${process.env.URL}/telegram`,
+       secret_token: TELEGRAM_SECRET,
+       allowed_updates: JSON.stringify(["message", "callback_query"]),
+     });
+     const reply = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/setWebhook`, { method: "POST", body });
+     console.log(await reply.text());
+   '
+   ```
+
+   The answer starts with `{"ok":true`. Repeat this when the address, the token or `TELEGRAM_SECRET` changes.
+6. [Connect each person](#connect-a-person) in the plan.
+7. Follow [the usage guide](skeleton.md) with the address that the command prints.
 
 - **Replace a sender's secret:** add a second line with the same name and the new secret, and deploy with the file. Once the sender uses the new one, remove the old line and deploy again. Both must be in the file each time, because it replaces the whole list. If a line is wrong, every sender is refused, and the log names the line.
+- **Replace the bot's token:** send `/token` to @BotFather, put the new one in the file, deploy with it, and repeat step 5. People stay connected.
 - **Go back:** `mise run rollback` returns to the previous version, with the plan it had. Saved alerts stay.
 - **When Cloudflare refuses to go back:** this happens after a change to the list of Durable Object classes. Correct the code and deploy again, and keep the old class until no version uses it.
 - **Remove everything:** `mise run destroy` deletes the Worker and every saved alert. This can't be undone. If the token can't read key-value storage, the command ends with `Authentication error`, although the Worker is already gone.
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
 
 **Done when** an alert is sent, and its count is 1 after about ten seconds.
+
+## Connect a person
+
+Only the owner can do this, and only while the Worker is deployed. Nobody gets a message before they connect (TEL-6).
+
+1. Make a code for the name in the plan. The name goes in the body, because addresses end up in logs:
+
+   ```sh
+   curl --silent --show-error --fail --request POST \
+     --header "Authorization: Bearer $OWNER_SECRET" \
+     --data alex "$ALERT_URL/invite"
+   ```
+
+2. Give the person this link within 15 minutes: `https://t.me/BOT?start=CODE`. They open it and press Start. They can also send the code to the bot as a message.
+3. The bot answers with a test message. If none comes, the code was wrong or too old, so make a new one.
+
+A new code for the same name moves that person to another Telegram account. The old account can't answer any more.
+
+**Done when** the person sees the test message.
 
 ## Repair CI
 
