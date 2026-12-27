@@ -36,7 +36,8 @@ The design rule is **keep the idea, drop the antique**. The name is old, but not
 | Phase 0 is project setup only | Decided |
 | Licence, repository, workspace, tool updates and accounts | Decided, see Setup decisions |
 | Library and app split | Decided: a library with the smallest app that uses it |
-| Phase 1 onwards: scope, order, dates, launch | Not decided |
+| Phase 1: scope and order | Decided, see [first-version.md](first-version.md) |
+| Later phases, dates and launch | Not decided |
 | How the engine behaves, such as what happens when nobody answers | Decided, see [engine.md](engine.md) |
 
 ## Quality bar
@@ -623,3 +624,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.18 | 27 December 2026 | End-of-phase review: findings and decisions recorded, scope of visual design corrected, and the version table completed | Decisions delegated by Karthik |
 | 0.19 | 27 December 2026 | Phase 0 closed, with exceptions for what wasn’t met or shown | Approved by Karthik |
 | 0.20 | 27 December 2026 | The engine’s promises, its behaviour and the library split decided | Approved by Karthik |
+| 0.21 | 27 December 2026 | The first version’s requirements decided | Approved by Karthik |
