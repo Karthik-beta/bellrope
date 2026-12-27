@@ -11,7 +11,7 @@ locked = true
 
 [tools]
 node = "26.15.1"
-rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools", targets = "wasm32-unknown-unknown" }
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools,rust-analyzer", targets = "wasm32-unknown-unknown" }
 "github:verus-lang/verus" = { version = "0.2026.12.20.7c69201", version_prefix = "release/", matching = "x86" }
 "aqua:crate-ci/typos" = "1.53.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"

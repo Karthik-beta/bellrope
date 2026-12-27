@@ -274,6 +274,6 @@ backend = "core:rust"
 specifiers = ["1.100.1"]
 
 [tools.rust.options]
-components = "clippy,llvm-tools,rustfmt"
+components = "clippy,llvm-tools,rust-analyzer,rustfmt"
 profile = "minimal"
 targets = "wasm32-unknown-unknown"

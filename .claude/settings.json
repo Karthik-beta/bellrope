@@ -65,5 +65,7 @@
         ]
       }
     ]
-  }
+  },
+  "extraKnownMarketplaces": { "bellrope": { "source": { "source": "directory", "path": "./.claude/plugins" } } },
+  "enabledPlugins": { "navigation@bellrope": true }
 }
