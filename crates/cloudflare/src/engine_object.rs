@@ -328,6 +328,12 @@ impl Host for CloudflareHost<'_> {
     }
 
     async fn delete(&self) -> Result<()> {
-        self.storage.delete_all().await
+        // Everything, and not a list of names, so that private text never stays because someone forgot its name.
+        self.storage.delete_all().await?;
+        if cfg!(feature = "test-faults") {
+            let left = self.storage.list().await?.size();
+            self.log("deleted", &format!("{left} left"));
+        }
+        Ok(())
     }
 }

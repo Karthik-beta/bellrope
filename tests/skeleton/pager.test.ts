@@ -107,7 +107,9 @@ test("an alert that ended is deleted, and its old round never comes back", async
   const [, first] = await call("POST", "old-1");
   await until("old-1", ({ history }) => history.length > 1);
   assert.equal((await call("POST", "old-1/resolve"))[0], 200);
-  for (let tries = 0; tries < 40 && (await call("GET", "old-1"))[0] !== 404; tries += 1) await sleep(500);
+  const deleted = /"alert_id":"old-1","event":"pager","step":"deleted","error":"(\d+) left"/;
+  for (let tries = 0; tries < 40 && !deleted.test(output()); tries += 1) await sleep(500);
+  assert.equal(deleted.exec(output())?.[1], "0", "nothing at all is left in its storage");
   assert.equal((await call("GET", "old-1"))[0], 404);
   const [, again] = await call("POST", "old-1");
   assert.ok(again.round > first.round + 1);
