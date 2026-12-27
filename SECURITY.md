@@ -1,6 +1,6 @@
 # Security
 
-Bellrope is in Phase 0. There is no release, and nothing should depend on it yet.
+Bellrope is being built, and its first version is not finished. There is no release, and nothing should depend on it yet.
 
 **Report a problem privately.** Open the repository's [Security tab](https://github.com/Karthik-beta/bellrope/security) and choose "Report a vulnerability". Don't open a public issue.
 

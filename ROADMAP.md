@@ -4,11 +4,11 @@ No dates are promised.
 
 ## Now
 
-**Specification.** Agree what the alert engine promises, and model it before any code is written.
+**Phase 1: the first version.** One person installs Bellrope, connects a Telegram bot and writes a plan. Agents send alerts, and messages go out until someone answers. [The plan](docs/prd.md#phase-1-plan) lists its milestones.
 
 ## Next
 
-Undecided.
+Undecided. [Some directions](docs/prd.md#upcoming-phases) are written down.
 
 ## Later
 

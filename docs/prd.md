@@ -1,10 +1,12 @@
-# Bellrope PRD: Phase 0
+# Bellrope PRD
 
 Dec 26, 2026 · Karthik
 
 Phase 0 builds the workshop, not the product. It ends when one small proven function runs in a deployed Cloudflare Worker, every quality gate has been shown to catch a real mistake, and Karthik has approved the end-of-phase review.
 
-This document is the source of truth for the AI agent doing the work. Only Phase 0 is specified. Everything after it is undecided.
+Phase 0 is closed. Phase 1 builds the first version of the pager, and its plan is under [Phase 1 plan](#phase-1-plan).
+
+This document is the source of truth for the AI agent doing the work. Phases 0 and 1 are specified. Everything after them is undecided.
 
 ## Goals
 
@@ -36,7 +38,8 @@ The design rule is **keep the idea, drop the antique**. The name is old, but not
 | Phase 0 is project setup only | Decided |
 | Licence, repository, workspace, tool updates and accounts | Decided, see Setup decisions |
 | Library and app split | Decided: a library with the smallest app that uses it |
-| Phase 1: scope and order | Decided, see [first-version.md](first-version.md) |
+| Phase 1: requirements | Decided, see [first-version.md](first-version.md) |
+| Phase 1: order, milestones and exit criteria | See [Phase 1 plan](#phase-1-plan). One decision in it is open |
 | Later phases, dates and launch | Not decided |
 | How the engine behaves, such as what happens when nobody answers | Decided, see [engine.md](engine.md) |
 
@@ -109,7 +112,7 @@ The bar is 10/10 for the architecture and for everything else. A score only mean
 
 **Never**
 
-- Start Phase 1 work or design engine behaviour
+- Build anything outside the scope of the current phase
 - Weaken a check to make it pass
 - Put secrets in the repository, logs or chat
 - Add AI attribution or model names to commits, code or documents
@@ -589,14 +592,133 @@ Karthik answered the setup questions on 26 December 2026. No question blocks Pha
 - **Cloudflare:** the existing account, with a separate Worker and a limited token that Karthik creates.
 - **Repository:** Karthik-beta/bellrope, created by Karthik. Use lowercase bellrope for the repository, packages, commands and folders, and Bellrope in text.
 
+## Phase 1 plan
+
+Phase 1 builds the first version of the pager. It ends when an alert sent by an agent reaches a real phone through Telegram, someone presses a button, the alert stops, and Karthik has approved the review.
+
+Three documents hold the details, and this section holds the order and the checks:
+
+- [engine.md](engine.md): what the engine promises (ENG-1 to ENG-11). Approved.
+- [first-version.md](first-version.md): the 23 requirements (SEND, PLAN, TEL, KEEP), each with a pass check. Approved.
+- [status.md](status.md): where the work stands today.
+
+The quality bar and the working rules above stay as they are. The Phase 0 requirements for code, proofs, tests and CI go on applying to everything new.
+
+### Scope of Phase 1
+
+**In scope:** one person installs Bellrope in their own Cloudflare account, connects one Telegram bot and writes one plan. Agents send alerts, read their state and resolve them.
+
+**Out of scope:** rotations and calendars, teams, sign-in, a web page, phone calls, a second channel, a landing page, publishing packages, and announcing the project. The library stays inside the repository.
+
+### Milestones
+
+The numbers go on from Phase 0. Each milestone is one or more small pull requests, and ends with every check in its last column shown in CI or linked from the pull request.
+
+| Milestone | What is built | Covers | Done when |
+| --- | --- | --- | --- |
+| 8. Promises and model | What the engine promises, and a Quint model of one alert with crashes at every point | ENG-1 to ENG-5, ENG-7 | Built in #50. No state of the small version breaks a promise |
+| 9. Proven core | The decisions for one alert, with contracts, and the model’s histories replayed against them | ENG-1 to ENG-7, KEEP-1, PLAN-3, PLAN-4 | Every proof passes, every planted bug is caught, and #52 is merged |
+| 10. One alert on Cloudflare | An object for each alert, with its storage, timers and history, and a pretend channel. The last message when nobody answers | SEND-1 to SEND-3, PLAN-2, PLAN-5, ENG-8 | A stop after any change loses no alert. A forced restart in Cloudflare’s own runtime changes nothing |
+| 11. Nothing is forgotten | The list of open alerts, the check each minute, damaged records, deletion after 30 days, and saved data from older versions | KEEP-2 to KEEP-4, ENG-9 to ENG-11, F-9, F-10, F-16 to F-18 | An alert whose timer was removed is still delivered. One damaged record among a hundred stops no other |
+| 12. Senders and plans | A secret for each sender, limits on requests and text, and a plan file that is checked before it is deployed | SEND-4 to SEND-6, PLAN-1 | Each rule refuses its broken example, with a reason |
+| 13. Measured on Cloudflare | The new engine deployed with made-up alerts, and its CPU time and stored rows measured | KEEP-5, F-19 | 99 of 100 requests of 1,000 alerts stay under 10 ms, and the limit for one sender is set from the result |
+| 14. The example is removed | The Phase 0 counter, its storage and its tests are deleted, once each of its checks has a counterpart for the engine | The choice in [first-version.md](first-version.md) | The full check passes, and every gate still rejects its broken example |
+| 15. Telegram | Messages with buttons, answers, connecting a person with a code, and refusals | TEL-1 to TEL-6 | A pretend Telegram covers every case, then one real alert is answered on a phone |
+| 16. Install and show | A guide for installing, a guide for sending alerts, and a demo with made-up alerts | KEEP-6 | A fresh agent installs it in 15 minutes from the documents alone |
+| 17. Exit check, then the review | The exit criteria below, then the same steps as the Phase 0 review | All | The review finds no must-haves, and Karthik closes the phase |
+
+**What can run side by side:** 12 can start while 11 is built, because the plan file and the sender secrets touch neither timers nor storage. The Telegram message format and the pretend Telegram of 15 can start after 10. Everything else follows the order above. Only one heavy build runs on the laptop at a time.
+
+### How the parts fit
+
+```text
+agent ── POST with a secret ──▶ Worker ──▶ one object for each alert ──▶ Telegram ──▶ person
+                                  │              │  ▲                                  │
+                                  │              │  └── its own timer                  │
+                                  ▼              ▼                                     │
+                            list of open alerts ◀┘                                     │
+                                  ▲                                                    │
+                    check each minute                Worker ◀── button, with a secret ─┘
+```
+
+- **The core decides, the adapter acts** (ADR-0002). The core never sees a name, a text or a chat.
+- **Two ways to notice an alert that is due:** its own timer, and the check each minute. Neither depends on the other.
+- **The list of open alerts holds a key and the time of the next step,** nothing private. If it is out of date, the check wakes an alert too early, and that changes nothing.
+- **A plan names people, and storage holds how to reach them.** The plan file can be public. Telegram’s chat numbers are saved when a person connects, and never enter the repository.
+
+### Open decision
+
+The approved promises leave one gap, found while this plan was written.
+
+**A short failure at Telegram can use up the whole plan.** ENG-6 says that a refused message leads to the next step at once. If Telegram refuses everything for a few seconds, a plan with one person and three repeats runs through all of its steps in that time. The alert ends as unanswered, and the last message (PLAN-5) is refused too.
+
+| Option | Effect | Cost |
+| --- | --- | --- |
+| **A. After a refusal, go on at once, but wait before the plan repeats** (recommended) | Another person is still reached without delay. A failure has to last as long as the waits before an alert is given up | A change to the core, its proof and the model |
+| B. Try the same message a few times before calling it refused | Short failures are hidden. A long one still ends the alert early | A change to the adapter only |
+| C. Leave it | Nothing to build | A failure of seconds can silence an alert |
+
+The last message to everyone is also tried again until Telegram takes it, for up to an hour. This is decided before milestone 11 starts, and belongs to it.
+
+### Limits to respect
+
+Cloudflare’s free plan, read on 27 December 2026 ([Workers](https://developers.cloudflare.com/workers/platform/limits/), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)):
+
+| Limit | What it means here |
+| --- | --- |
+| 10 ms of CPU time for each request and each scheduled run | Measured in milestone 13. The check each minute handles a fixed number of alerts in one run |
+| 100,000 rows written a day. Setting an alarm and deleting a row count too | A step writes about eight rows, so an alert that goes through nine steps writes about 75. That allows roughly 1,300 such alerts a day. This is an estimate until milestone 13 |
+| When the rows run out, objects can’t start until midnight UTC | One sender must not be able to cause this (SEND-6). It would stop every alert |
+| 100,000 requests a day, for Workers and for objects | The check each minute uses 1,440 of them |
+| 50 requests to other services in one run | One plan has at most 40 people, and PLAN-1 checks it |
+| 5 scheduled triggers for each account | Bellrope uses one |
+
+### Going live safely
+
+- **Until milestone 15, only made-up alerts are sent.** Nobody relies on Bellrope for a real one before the phase is closed.
+- **Adding or removing an object class can’t be rolled back** (FAIL-7). Milestones 13 and 14 do that, so each is deployed alone, and checked before anything else follows.
+- **Removing the example deletes its stored alerts for good.** They are all made up.
+- **The threat model and the list of failures are extended with the code.** Milestone 12 covers senders, milestone 15 covers Telegram, a stranger who presses a button, and a leaked bot token. The open questions in FAIL-3 and FAIL-5 get an answer in milestone 11.
+
+### Needed from Karthik
+
+| What | For | When |
+| --- | --- | --- |
+| Create the Telegram bot, and store its token with one command. It never goes into a chat | Milestone 15 | After its tests pass with a pretend Telegram |
+| Answer one real alert on a phone, and find a second person to do the same | TEL-1, TEL-5, TEL-6 | Milestone 15 |
+| An empty Cloudflare account for the install test | KEEP-6 | Milestone 16 |
+| The review, and the decision to close | Milestone 17 | At the end |
+
+Work left over from Phase 0 goes on beside this and blocks nothing: the badge and Codecov sign-ups, Kiri’s storage, and the exceptions in [status.md](status.md#accepted-exceptions).
+
+### Risks in Phase 1
+
+| Risk | Response |
+| --- | --- |
+| An alert is lost, and nobody notices | Two independent mechanisms, crash tests after every change, and the check each minute reports what it had to wake |
+| The free plan is too small for real use | Measured in milestone 13, before Telegram is built. Then fewer writes for each step, or the paid plan |
+| Telegram fails or limits the bot | The open decision above. A second channel is a later phase |
+| The tests agree with the code, and both are wrong | The model is written apart from the code, and real alerts are sent on a phone |
+| The scope grows | Anything outside the 23 requirements goes to the backlog, and waits for the review |
+
+### Exit criteria for Phase 1
+
+- [ ] All 23 requirements of the first version pass their check, or have an exception approved by Karthik
+- [ ] ENG-1 to ENG-11 are each shown by a proof, the model or a test, and `PROOFS.md` says which
+- [ ] 1,000 made-up alerts on Cloudflare all end as acknowledged, resolved or unanswered, and none is missing
+- [ ] A real alert was sent by an agent, delivered by Telegram, answered on a phone, and came to rest
+- [ ] A fresh agent installed Bellrope and sent an alert from the documents alone
+- [ ] The Phase 0 example is gone, and every gate still rejects its broken example
+- [ ] The threat model and the list of failures have no open question about a real alert
+
 ## Upcoming phases
 
-Nothing below is decided. These are directions to discuss after Phase 0 closes, and the agent must not start or prepare for them.
+Nothing below is decided. These are directions to discuss after Phase 1 closes, and the agent must not start or prepare for them.
 
-- **Specification:** agree what the engine promises, and model it in Quint before writing code.
-- **Engine:** a small verified core, possibly released as a library.
-- **Pager app:** the product built on that engine, with its first notification channel and a live timeline.
-- **Public evidence:** proofs, crash tests and delivery times that anyone can rerun, plus the short demo.
+- **Library:** the engine released as a package that others can add to their own projects.
+- **Live timeline:** a page that shows an alert as it happens, following the design system.
+- **More people and channels:** rotations, teams, and a second way to reach someone.
+- **Public evidence:** proofs, crash tests and delivery times that anyone can rerun, and the launch.
 
 Ideas parked for later: a second, independent proof in Lean, a standby outside Cloudflare, an Opsgenie importer, and phone calls.
 
@@ -625,3 +747,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.19 | 27 December 2026 | Phase 0 closed, with exceptions for what wasn’t met or shown | Approved by Karthik |
 | 0.20 | 27 December 2026 | The engine’s promises, its behaviour and the library split decided | Approved by Karthik |
 | 0.21 | 27 December 2026 | The first version’s requirements decided | Approved by Karthik |
+| 0.22 | 27 December 2026 | Phase 1 plan added: milestones 8 to 17, limits, risks and exit criteria. One decision about refused messages is open | Plan requested by Karthik |
