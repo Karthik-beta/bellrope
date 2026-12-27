@@ -6,13 +6,32 @@ The engine takes an alert, contacts people in order, and keeps trying until some
 
 ## The life of an alert
 
-1. A sender, usually an agent, sends an alert with a key, such as `database-down`.
+1. A sender, usually an agent, sends an alert with a key, such as `database-down`, and a short text.
 2. The engine saves it, sets the first timer and says **accepted**.
 3. It contacts the first person in the plan, and waits.
 4. Without an answer, it contacts the next person. After the last one it starts again, up to a limit.
 5. The alert ends in one of three ways: **acknowledged** by a person, **resolved** by the sender, or **unanswered** when the plan runs out.
 
 A plan is an ordered list of steps. Each step says who to contact, how, and how long to wait.
+
+## What a sender sends
+
+`POST /pager/KEY` starts an alert, with a short text as the plain body. `GET /pager/KEY` reads it, and `POST /pager/KEY/resolve` ends it. Every request carries `Authorization: Bearer SECRET`, with the sender's own secret (SEND-4). All senders share the keys, so each of them can read and resolve every alert whose key it knows.
+
+The text has at most 3,000 characters, counted as Telegram counts them, so that it fits in one message with the rest. It is saved in the same change as the alert. While the alert is open, a second request with its key keeps the first text.
+
+A refused request saves nothing (SEND-5):
+
+| Status | Meaning |
+| --- | --- |
+| 400 | The key isn't 1 to 64 letters, digits or hyphens, or the text is missing, blank or not UTF-8 |
+| 401 | The secret is missing or wrong |
+| 404 | There is no alert with this key, or the address is wrong |
+| 413 | The text is too long |
+| 429 | This sender started too many alerts. The `Retry-After` header says how many seconds to wait |
+| 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
+
+A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. The numbers are estimates until milestone 13. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
 
 ## Promises
 

@@ -56,6 +56,8 @@ if (isMain(import.meta.url)) {
     "crates/cloudflare/src/plan_file.rs",
     "--file",
     "crates/cloudflare/src/saved.rs",
+    "--file",
+    "crates/cloudflare/src/senders.rs",
     "--colors",
     "never",
     ...(only ? ["--re", only] : []),

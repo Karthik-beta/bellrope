@@ -5,19 +5,21 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": { "command": "node ../../tools/worker.mjs build" },
-  "secrets": { "required": ["ALERT_SECRET"] },
+  "secrets": { "required": ["ALERT_SECRET", "SENDERS"] },
   "vars": { "PLAN": "", "CHANNEL_URL": "" },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "ALERTS", "class_name": "Alerts" },
       { "name": "PAGER", "class_name": "Pager" },
-      { "name": "OPEN_ALERTS", "class_name": "OpenAlerts" }
+      { "name": "OPEN_ALERTS", "class_name": "OpenAlerts" },
+      { "name": "SENDER_COUNTS", "class_name": "SenderCount" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Alerts"] },
-    { "tag": "v2", "new_sqlite_classes": ["Pager", "OpenAlerts"] }
+    { "tag": "v2", "new_sqlite_classes": ["Pager", "OpenAlerts"] },
+    { "tag": "v3", "new_sqlite_classes": ["SenderCount"] }
   ],
   "observability": { "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } }
 }

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { planVariable } from "../../tools/worker.mjs";
-import { address, clean, kill, output, recent, secret, start } from "./runtime.ts";
+import { address, clean, kill, output, recent, senders, start } from "./runtime.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
 type Message = { alert: string; round?: number; step?: number; unanswered?: boolean };
@@ -47,8 +47,13 @@ after(async () => {
   channel.close();
 });
 
-async function call(method: string, path: string, authorization = `Bearer ${secret}`): Promise<[number, State]> {
-  const reply = await fetch(`${address()}/pager/${path}`, { method, headers: { authorization } });
+let calls = 0;
+
+/** Each call comes from the next sender, so that none reaches its limit. */
+async function call(method: string, path: string, given?: string): Promise<[number, State]> {
+  const authorization = given ?? `Bearer ${senders[(calls += 1) % senders.length]?.secret ?? ""}`;
+  const body = method === "POST" ? "A made-up alert" : null;
+  const reply = await fetch(`${address()}/pager/${path}`, { method, headers: { authorization }, body });
   const text = await reply.text();
   return [reply.status, (reply.ok ? JSON.parse(text) : {}) as State];
 }
@@ -136,9 +141,9 @@ test("a wrong secret, a wrong key and an unknown alert are refused", async () =>
   assert.equal((await call("POST", "secretless", "Bearer wrong"))[0], 401);
   assert.equal((await call("GET", "secretless"))[0], 404);
   assert.equal((await call("POST", "secretless/resolve"))[0], 404);
-  assert.equal((await call("POST", "not_allowed"))[0], 404);
+  assert.equal((await call("POST", "not_allowed"))[0], 400);
   assert.equal((await call("DELETE", "busy"))[0], 405);
-  assert.ok(!output().includes(secret));
+  assert.ok(senders.every(({ secret }) => !output().includes(secret)));
 });
 
 test("a bad plan can't be deployed", () => {
@@ -156,7 +161,8 @@ test("a bad plan refuses new alerts with the line, and an open alert goes on wit
   assert.deepEqual([status, state.status, state.round], [200, "open", 0]);
   const reply = await fetch(`${address()}/pager/new`, {
     method: "POST",
-    headers: { authorization: `Bearer ${secret}` },
+    headers: { authorization: `Bearer ${senders[0]?.secret ?? ""}` },
+    body: "A made-up alert",
   });
   assert.equal(reply.status, 500);
   assert.match(await reply.text(), /the plan is wrong, so nothing was accepted: line 2: a name has .*; line 3: /);
