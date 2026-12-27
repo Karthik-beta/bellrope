@@ -35,6 +35,7 @@ test("a change runs only the groups it can affect", () => {
     "gates-slow",
     "proof",
   ]);
+  assert.ok(groupsFor([".claude/skills/navigation/.lsp.json"]).includes("journey"));
   assert.equal(groupsFor(["tools/check.mjs"]).length, new Set(CHECKS.map((check) => check.group)).size);
 });
 
