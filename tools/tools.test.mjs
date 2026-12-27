@@ -31,12 +31,13 @@ const extra = (...changed) =>
     .map((check) => check.name)
     .filter((name) => !ALWAYS.has(name));
 
-test("a change runs only the checks it can affect", () => {
+test("a change runs only the groups it can affect", () => {
   assert.deepEqual(extra("README.md", "LICENSES/MIT.txt", "CITATION.cff", "REUSE.toml"), []);
   assert.deepEqual(extra("docs/status.md", "PROOFS.md"), []);
   assert.deepEqual(groupsOf(checksFor(["docs/status.md"])), ["documents"]);
   assert.deepEqual(extra(".github/ISSUE_TEMPLATE/bug.md"), ["ci-security"]);
   assert.deepEqual(extra("docs/guides/skeleton.md"), ["journey"]);
+  assert.ok(extra(".claude/skills/navigation/.lsp.json").includes("journey"));
   assert.deepEqual(extra("rustfmt.toml"), ["format", "gates"]);
   assert.deepEqual(extra("spec/alert.qnt"), ["unit", "model", "gates"]);
   assert.deepEqual(extra("budgets.json"), ["coverage", "crate-policy", "fuzz-policy", "supply", "gates", "proof"]);
