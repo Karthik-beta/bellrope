@@ -15,7 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  # A pull request is checked as merged into main, so its first parent is what it is compared with.
+  # The base in the event can be older, and then other people's changes look like this one's.
+  CHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
   CHECK_ALL: ${{ github.event_name != 'pull_request' }}
 
 jobs:
@@ -61,9 +63,9 @@ jobs:
           target: ${{ matrix.group == 'documents' && 'small' || '' }}
           tags: bellrope-dev
           load: true
-          cache-from: type=gha
-          # The small stage alone would replace the cache of the whole container.
-          cache-to: ${{ matrix.group != 'documents' && 'type=gha,mode=max' || '' }}
+          # Each stage has a cache of its own, because the last build to finish replaces it. "buildkit" is Docker's default.
+          cache-from: type=gha,scope=${{ matrix.group == 'documents' && 'small' || 'buildkit' }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.group == 'documents' && 'small' || 'buildkit' }}
       - name: Run the checks
         env:
           GROUP: ${{ matrix.group }}

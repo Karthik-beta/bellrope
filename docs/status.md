@@ -16,7 +16,6 @@
 
 - AGT-3: no agent session has run inside the dev container.
 - AGT-13, AGT-16 and AGT-18: each needs a fresh session with a prepared case.
-- AGT-17: no planted bug has been given to a separate reviewer. The end-of-phase review found real ones.
 - CHK-1 and CHK-7: the quick check and CI are slower than their limits. This is the first task after Phase 0 (F-13 and F-14 in the review table).
 - CHK-6: the check for missing licence headers has no broken example.
 - TST-3 and CHK-3: the nightly run hasn't happened yet.
