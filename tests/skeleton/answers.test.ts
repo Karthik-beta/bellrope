@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { address, bot, clean, connect, hook, invite, kill, output, owner, senders, start } from "./runtime.ts";
+import { address, bot, clean, connect, hook, invite, kill, output, owner, recent, senders, start } from "./runtime.ts";
 import { type Message, pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; history: { what: string; step: number }[] };
@@ -45,7 +45,7 @@ async function until<T>(what: string, find: () => T | undefined | Promise<T | un
     if (found !== undefined) return found;
     await sleep(250);
   }
-  throw new Error(`${what} didn't come: ${JSON.stringify(telegram.messages)}\n${output().slice(-3000)}`);
+  throw new Error(`${what} didn't come: ${JSON.stringify(telegram.messages.slice(-3))}\n${recent()}`);
 }
 
 const about = (key: string, chat: number) =>
@@ -159,8 +159,8 @@ test("an edit that fails undoes nothing, and an answer that comes twice counts o
 test("no answer from Telegram within ten seconds counts as a refusal", async () => {
   telegram.silent.add(alex);
   await call("POST", "silent");
-  await message("silent", sam);
-  telegram.silent.delete(alex);
+  // Also after a failure, so that the next test doesn't fail for it.
+  await message("silent", sam).finally(() => telegram.silent.delete(alex));
   assert.deepEqual(events(await call("GET", "silent")).slice(0, 4), ["opened 0", "refused 0", "refused 1", "taken 2"]);
   assert.match(output(), /"alert_id":"silent",.*"sendMessage got no answer"/);
   await call("POST", "silent/resolve");

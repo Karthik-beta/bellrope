@@ -137,6 +137,7 @@ impl Host for Pocket {
     }
 
     async fn show_answer(&self, most: u32) -> u32 {
+        assert!(most > 0, "a run that may send nothing asks for nothing");
         let tried = self.unshown.get().min(most);
         self.unshown.set(self.unshown.get() - tried);
         self.shown.set(self.shown.get() + tried);

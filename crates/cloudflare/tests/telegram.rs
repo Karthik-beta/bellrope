@@ -391,3 +391,8 @@ fn a_person_who_connected_gets_a_test_message() {
         .as_str()
         .is_some_and(|text| text.starts_with("This is a test message.")));
 }
+
+#[test]
+fn a_code_works_for_fifteen_minutes() {
+    assert_eq!(CODE_FOR_MS, 900_000);
+}
