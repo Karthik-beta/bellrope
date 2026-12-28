@@ -175,6 +175,16 @@ test("only the last step of the required check decides, and the report can't", (
   assert.ok(steps.length > 0 && steps.every((step) => step.includes("continue-on-error: true")));
 });
 
+test("the proof and the weekly run compile everything from nothing", () => {
+  const ci = read(".github/workflows/ci.yml");
+  assert.ok(ci.includes("COMPILES: ${{ startsWith(matrix.group, 'rust') || startsWith(matrix.group, 'journey') }}\n"));
+  assert.match(
+    ci,
+    /if: env\.COMPILES == 'true' && github\.event_name != 'schedule'\n {8}uses: actions\/cache\/restore@/,
+  );
+  assert.equal(ci.match(/^ {10}path: target$/gm)?.length, 2);
+});
+
 test("the name of the image holds everything that goes into it, and only main saves it", () => {
   const ci = read(".github/workflows/ci.yml");
   const copied = [...read(".devcontainer/Dockerfile").matchAll(/^COPY (.+) \S+$/gm)].flatMap(([, files = ""]) =>
@@ -182,8 +192,9 @@ test("the name of the image holds everything that goes into it, and only main sa
   );
   const named = ci.match(/key: image-\$\{\{ hashFiles\(([^)]*)\)/)?.[1] ?? "";
   for (const file of [".devcontainer/Dockerfile", ...copied]) assert.ok(named.includes(`'${file}'`), file);
-  assert.match(ci, /- if: github\.ref == 'refs\/heads\/main'\n {8}uses: actions\/cache\/save@/);
-  assert.equal(ci.match(/cache\/save@/g)?.length, 1);
+  const saves = /- if: github\.ref == 'refs\/heads\/main'(?: && [^|\n]+)?\n {8}uses: actions\/cache\/save@/g;
+  assert.equal(ci.match(/cache\/save@/g)?.length, 2);
+  assert.equal(ci.match(saves)?.length, 2);
   assert.match(
     read(".github/actions/build/action.yml"),
     /cache-to: \$\{\{ inputs\.target && github\.ref == 'refs\/heads\/main' &&/,
