@@ -6,7 +6,7 @@
 
 **What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
-**Next:** remove the Phase 0 example (milestone 14), and make the limit for one sender hold for long plans too (SEND-6). After that come the test with two people (milestone 15) and the install guide (milestone 16).
+**Next:** remove the Phase 0 example (milestone 14). After that come the test with two people (milestone 15) and the install guide (milestone 16).
 
 ## Waiting for the maintainer
 

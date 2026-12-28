@@ -1,6 +1,6 @@
 //! What a sender's request goes through before it reaches its alert, and the count of each sender's alerts.
 
-use crate::engine_object::{number, post, post_text, route, to_store};
+use crate::engine_object::{number, plan, post, post_text, route, to_store};
 use crate::senders::{find_sender, read_senders, read_text, Allowance, TEXT_BYTES};
 use worker::js_sys::{Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
@@ -74,11 +74,12 @@ async fn body(request: &Request) -> Result<Vec<u8>> {
 #[durable_object]
 pub struct SenderCount {
     state: State,
+    env: Env,
 }
 
 impl DurableObject for SenderCount {
-    fn new(state: State, _env: Env) -> Self {
-        Self { state }
+    fn new(state: State, env: Env) -> Self {
+        Self { state, env }
     }
 
     // Cloudflare delivers no other request while this one waits for storage, so none is counted twice or missed.
@@ -88,7 +89,9 @@ impl DurableObject for SenderCount {
         let saved = storage.get::<f64>("full_ms").await.ok().flatten();
         let full_ms = saved.and_then(|saved| number(&saved.into())).unwrap_or_default();
         let mut allowance = Allowance { full_ms };
-        let taken = allowance.take(Date::now().as_millis());
+        // With a wrong plan, the alert itself refuses to start and says why.
+        let steps = plan(&self.env).map_or(0, |file| file.plan.waits_ms.len());
+        let taken = allowance.take(Date::now().as_millis(), steps);
         if taken.is_ok() {
             storage.put_raw("full_ms", to_store(allowance.full_ms)?).await?;
         }

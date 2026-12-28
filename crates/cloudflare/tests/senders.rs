@@ -92,20 +92,48 @@ fn a_sender_over_its_limit_waits_until_one_start_has_come_back() {
     const EVERY: u64 = 144_000;
     let mut allowance = Allowance::default();
     for _ in 0..25 {
-        assert_eq!(allowance.take(START), Ok(()));
+        assert_eq!(allowance.take(START, 3), Ok(()));
     }
-    assert_eq!(allowance.take(START), Err(EVERY));
-    assert_eq!(allowance.take(START + EVERY - 1), Err(1), "a refused try isn't counted");
-    assert_eq!(allowance.take(START + EVERY), Ok(()));
-    assert_eq!(allowance.take(START + EVERY), Err(EVERY));
+    assert_eq!(allowance.take(START, 3), Err(EVERY));
+    assert_eq!(
+        allowance.take(START + EVERY - 1, 3),
+        Err(1),
+        "a refused try isn't counted"
+    );
+    assert_eq!(allowance.take(START + EVERY, 3), Ok(()));
+    assert_eq!(allowance.take(START + EVERY, 3), Err(EVERY));
+}
+
+/// How many alerts a sender starts that tries every second for a day.
+fn started_in_a_day(steps: usize) -> usize {
+    let mut allowance = Allowance::default();
+    let day = 1_000_000..1_000_000 + 24 * 60 * 60;
+    day.filter(|second| allowance.take(second * 1_000, steps).is_ok())
+        .count()
 }
 
 #[test]
 fn trying_all_day_starts_no_more_than_the_limit() {
-    let mut allowance = Allowance::default();
-    let day = 1_000_000..1_000_000 + 24 * 60 * 60;
-    let started = day.filter(|second| allowance.take(second * 1_000).is_ok()).count();
-    assert_eq!(started, 600 + 24, "a day's share, and what was unused at the start");
+    for steps in [0, 1, 3, 13] {
+        assert_eq!(
+            started_in_a_day(steps),
+            600 + 24,
+            "a day's share, and what was unused at the start"
+        );
+    }
+}
+
+#[test]
+fn a_long_plan_allows_fewer_alerts_so_that_one_sender_never_uses_up_the_day() {
+    assert_eq!(
+        started_in_a_day(120),
+        81 + 3,
+        "a day's share, and what was unused at the start"
+    );
+    for steps in 1..=120 {
+        let rows = started_in_a_day(steps) * (9 * steps + 31);
+        assert!(rows < 100_000, "{rows} rows with {steps} steps");
+    }
 }
 
 #[test]

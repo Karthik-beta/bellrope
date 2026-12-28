@@ -150,7 +150,7 @@ impl DurableObject for Pager {
 }
 
 /// The plan that was deployed with this version. The error lists every problem, without any names (PLAN-1).
-fn plan(env: &Env) -> std::result::Result<PlanFile, String> {
+pub fn plan(env: &Env) -> std::result::Result<PlanFile, String> {
     let text = env.var("PLAN").map_err(|error| error.to_string())?.to_string();
     plan_file::read(&text).map_err(|problems| {
         let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
