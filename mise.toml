@@ -65,6 +65,10 @@ description = "Simulate 100,000 histories instead of the usual 500"
 env = { BELLROPE_SEEDS = "100000" }
 run = "cargo nextest run --locked --release -p bellrope-cloudflare --test simulation"
 
+[tasks.deflake]
+description = "Repeat one test: TEST=name RUNS=50 mise run deflake. The workflow Deflake does this in CI"
+run = ["pnpm install --frozen-lockfile --prefer-offline", "node tools/deflake.mjs"]
+
 [tasks.prove]
 description = "Prove the core, without proving Verus's own library again"
 run = "node tools/proofs.mjs --quick"

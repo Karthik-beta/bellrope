@@ -1,0 +1,44 @@
+name: Deflake
+
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: The exact name of one test
+        required: true
+      runs:
+        description: How often it runs, up to 50
+        default: "50"
+
+permissions: {}
+
+concurrency:
+  group: deflake
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the dev container
+        uses: $/.github/actions/build
+      - name: Repeat the test
+        env:
+          TEST: ${{ inputs.test }}
+          RUNS: ${{ inputs.runs }}
+        run: docker run --rm -v "$PWD:/workspace" -e TEST -e RUNS bellrope-dev mise run deflake
+      - name: Show the result
+        if: always()
+        run: if [ -f .logs/deflake/result.md ]; then cat .logs/deflake/result.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: deflake
+          path: .logs/deflake
+          include-hidden-files: true
+          if-no-files-found: ignore

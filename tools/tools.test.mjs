@@ -158,9 +158,16 @@ test("the required check needs every other job of CI, and no script sets the var
   assert.ok(passed.includes(`WANTED: ${others.map((name) => (name === "image" ? image : "success")).join(" ")}\n`));
   const setters = lines(git("grep", "-l", "BELLROPE_MUTANTS")).filter((file) => !file.startsWith("docs/"));
   assert.deepEqual(setters, ["tests/gates/cases.mjs", "tools/mutants.mjs", "tools/tools.test.mjs"]);
-  // The same for the broken example that runs one file of the journey. The real check runs every file and test.
+  // The same for the broken example that runs one file of the journey, and for repeating one test. The real check runs
+  // every file and test.
   const filters = lines(git("grep", "-lE", "BELLROPE_JOURNEY|NODE_OPTIONS|--test-(name|skip)-pattern|--test-only"));
-  assert.deepEqual(filters, ["tests/gates/cases.mjs", "tools/journey.mjs", "tools/tools.test.mjs"]);
+  assert.deepEqual(filters, [
+    "tests/gates/cases.mjs",
+    "tools/deflake.mjs",
+    "tools/flaky.test.mjs",
+    "tools/journey.mjs",
+    "tools/tools.test.mjs",
+  ]);
 });
 
 test("only the last step of the required check decides, and the report can't", () => {

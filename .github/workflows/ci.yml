@@ -212,7 +212,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         with:
-          name: report
+          # One for each attempt, so that a test that failed first and passed later can be found.
+          name: report-${{ github.run_attempt }}
           path: .logs/report.json
           include-hidden-files: true
           if-no-files-found: ignore
