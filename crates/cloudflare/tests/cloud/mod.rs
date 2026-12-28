@@ -104,7 +104,7 @@ pub struct Object {
     /// How often one of its tasks ran.
     turns: Cell<u64>,
     /// How many waits lasted so long that a second run can have started meanwhile (ENG-5).
-    slow: Cell<usize>,
+    pub slow: Cell<usize>,
     /// The last outage in which one of its changes was refused.
     outage: Cell<u64>,
     /// How many things went wrong that may repeat a message (ENG-5).
@@ -113,7 +113,11 @@ pub struct Object {
     pub blind: Cell<usize>,
 }
 
+/// Every request, minute and so on has a list of its own, so that leaving one out doesn't change the others.
+pub type Choices = BTreeMap<Rc<str>, Vec<u64>>;
+
 struct Task {
+    about: Rc<str>,
     object: Option<Rc<Object>>,
     work: Pin<Box<dyn Future<Output = ()>>>,
 }
@@ -126,7 +130,14 @@ pub struct Cloud {
     pub now_ms: Cell<u64>,
     /// How far the clock that the code reads is ahead of the real one, or behind.
     pub clock_ahead_ms: Cell<i64>,
+    /// `None` while an earlier run is replayed.
     random: RefCell<Option<Random>>,
+    /// Every choice so far, or those of the run that is replayed. Zero means that nothing goes wrong (SIM-5).
+    pub choices: RefCell<Choices>,
+    /// How many choices of each list are used up.
+    chosen: RefCell<BTreeMap<Rc<str>, usize>>,
+    /// Which list the choices belong to now. Whatever follows from something keeps its list.
+    about: RefCell<Rc<str>>,
     queue: RefCell<BTreeMap<(u64, u64), Job>>,
     count: Cell<u64>,
     tasks: RefCell<BTreeMap<u64, Task>>,
@@ -201,12 +212,52 @@ impl Cloud {
     pub fn new(seed: u64) -> Rc<Self> {
         let cloud = Self::default();
         cloud.random.replace(Some(Random(seed)));
+        cloud.about.replace("the start".into());
         cloud.now_ms.set(1_800_000_000_000);
         Rc::new(cloud)
     }
 
+    /// Makes the choices of an earlier run again, or what is left of them. Where one is missing, nothing goes wrong.
+    pub fn replay(choices: Choices) -> Rc<Self> {
+        let cloud = Self::new(0);
+        cloud.random.replace(None);
+        cloud.choices.replace(choices);
+        cloud
+    }
+
+    fn choose(&self, choose: impl FnOnce(&mut Random) -> u64) -> u64 {
+        if let Some(random) = self.random.borrow_mut().as_mut() {
+            let choice = choose(random);
+            let about = self.about.borrow().clone();
+            self.choices.borrow_mut().entry(about).or_default().push(choice);
+            return choice;
+        }
+        let (choices, about) = (self.choices.borrow(), self.about.borrow());
+        let mut chosen = self.chosen.borrow_mut();
+        let at = chosen.entry(about.clone()).or_default();
+        *at += 1;
+        choices
+            .get(&*about)
+            .and_then(|list| list.get(*at - 1))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Does something whose choices go in a list of their own.
+    pub fn of<T>(&self, about: &str, work: impl FnOnce() -> T) -> T {
+        let before = self.about.replace(about.into());
+        let done = work();
+        self.about.replace(before);
+        done
+    }
+
+    /// Whether a run that was cut down goes without this.
+    pub fn left_out(&self, about: &str) -> bool {
+        self.random.borrow().is_none() && !self.choices.borrow().contains_key(about)
+    }
+
     pub fn below(&self, limit: u64) -> u64 {
-        self.random.borrow_mut().as_mut().unwrap().below(limit)
+        self.choose(|random| random.below(limit)) % limit
     }
 
     /// From now on every change is refused, or no longer.
@@ -218,7 +269,7 @@ impl Cloud {
     }
 
     pub fn chance(&self, in_a_thousand: u64) -> bool {
-        in_a_thousand > 0 && self.below(1000) < in_a_thousand
+        in_a_thousand > 0 && self.choose(|random| u64::from(random.below(1000) < in_a_thousand)) > 0
     }
 
     pub fn note(&self, what: impl FnOnce() -> String) {
@@ -255,6 +306,8 @@ impl Cloud {
     pub fn after(&self, wait_ms: u64, job: impl FnOnce(&Rc<Self>) + 'static) {
         self.count.set(self.count.get() + 1);
         let at = (self.now_ms.get() + wait_ms, self.count.get());
+        let about = self.about.borrow().clone();
+        let job = move |cloud: &Rc<Self>| cloud.of(&about, || job(cloud));
         self.queue.borrow_mut().insert(at, Box::new(job));
     }
 
@@ -276,7 +329,8 @@ impl Cloud {
     pub fn spawn(self: &Rc<Self>, object: Option<Rc<Object>>, work: impl Future<Output = ()> + 'static) {
         self.count.set(self.count.get() + 1);
         let (id, work) = (self.count.get(), Box::pin(work));
-        self.tasks.borrow_mut().insert(id, Task { object, work });
+        let about = self.about.borrow().clone();
+        self.tasks.borrow_mut().insert(id, Task { about, object, work });
         self.poll(id);
     }
 
@@ -289,11 +343,9 @@ impl Cloud {
             object.turns.set(object.turns.get() + 1);
         }
         let before = self.running.replace(id);
-        let done = task
-            .work
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-            .is_ready();
+        let about = task.about.clone();
+        let mut poll = || task.work.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+        let done = self.of(&about, || poll().is_ready());
         self.running.set(before);
         let object = task.object.clone();
         if !done {
@@ -468,13 +520,15 @@ impl Cloud {
                 .call(&all, "list", |part| async move { list::late(&part, true).await })
                 .await;
             for key in late.unwrap_or_default() {
+                let about = key.clone();
                 let part = cloud.clone();
-                cloud.spawn(None, async move {
+                let wake = async move {
                     let alert = part.object(&key);
                     let _ = part
                         .call(&alert, "run", |part| async move { part.alert(Wish::Wake).await })
                         .await;
-                });
+                };
+                cloud.of(&format!("{about} is woken"), || cloud.spawn(None, wake));
             }
         });
         self.after(60_000, Self::check);
@@ -659,7 +713,12 @@ impl Cloud {
             taken: false,
         });
         let count = self.messages.borrow().len();
-        self.note(|| format!("to {chat}: {:?}", self.messages.borrow()[count - 1]));
+        self.note(|| {
+            format!(
+                "to {chat}, about {key} {place:?}: {:?}",
+                self.messages.borrow()[count - 1].text
+            )
+        });
         body["bellrope"] = count.into();
         call.body = body.to_string();
         self.see(Seen::Message(count - 1));

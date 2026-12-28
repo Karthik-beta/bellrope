@@ -8,14 +8,23 @@ mod cloud;
 use bellrope_cloudflare::outside::{Failure, Value};
 use bellrope_cloudflare::plan_file::{self, PlanFile};
 use bellrope_core::engine::Answer;
-use cloud::{Cloud, Faults, Message, Seen, Wish};
+use cloud::{Choices, Cloud, Faults, Message, Seen, Wish};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// How many seeds run in CI. Fewer would not reach every overlap.
 const SEEDS: u64 = 1200;
 const MINUTE: u64 = 60_000;
+/// How many shorter runs are tried to cut one failure down.
+const TRIES: usize = 20_000;
+/// The list whose presence means that the run also looks at what is left after a month.
+const LATER: &str = "a month later";
+/// Failures that were cut down. Each file is a test.
+const FAILURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/failures");
 /// When every run starts.
 const START_MS: u64 = 1_800_000_000_000;
 /// Everyone who connected. `lee` is in some plans, but never connected.
@@ -138,17 +147,18 @@ fn told(cloud: &Cloud, key: &str, sent: bool, answer: Result<(u16, String), Fail
 type State = (String, u64, u32);
 
 /// Reads every alert, as a sender would, when nothing goes wrong. Returns the status, round and step of each.
-fn look(cloud: &Rc<Cloud>, keys: &BTreeSet<String>) -> BTreeMap<String, State> {
-    let from = cloud.seen.borrow().len();
+fn look(all: &Rc<Cloud>, keys: &BTreeSet<String>) -> BTreeMap<String, State> {
+    let from = all.seen.borrow().len();
     for key in keys {
-        let (cloud, key) = (cloud.clone(), key.clone());
-        cloud.clone().spawn(None, async move {
+        let (cloud, key) = (all.clone(), key.clone());
+        let read = async move {
             let answer = cloud.request("reader", &key, Wish::Read).await;
             told(&cloud, &key, false, answer);
-        });
+        };
+        all.of("the reader", || all.spawn(None, read));
     }
-    cloud.run_until(cloud.now_ms.get() + 200);
-    let seen = cloud.seen.borrow();
+    all.run_until(all.now_ms.get() + 200);
+    let seen = all.seen.borrow();
     let states = seen[from..].iter().filter_map(|(_, seen)| match seen {
         Seen::State {
             key,
@@ -182,20 +192,23 @@ struct Run {
 fn send(cloud: &Rc<Cloud>, count: u64, for_ms: u64) {
     for number in 0..count {
         let key = format!("key-{number}");
-        let mut at_ms = cloud.below(for_ms / 2);
+        let (mut at_ms, turns) = cloud.of(&key, || (cloud.below(for_ms / 2), cloud.below(5)));
         // The sender repeats itself, or sends news about the same key, or says that it is over.
-        for turn in 0..=cloud.below(5) {
-            let text = (cloud.below(5) > 0 || turn == 0).then(|| format!("text {turn} of {key}"));
-            let sender = if number % 2 == 0 { "website" } else { "backup" };
-            let key = key.clone();
-            if at_ms < for_ms {
-                cloud.after(at_ms, move |cloud| ask(cloud, sender, &key, text));
-            }
-            at_ms += if cloud.below(3) == 0 {
-                cloud.below(500)
-            } else {
-                cloud.below(for_ms / 2)
-            };
+        for turn in 0..=turns {
+            let about = format!("{key}, request {turn}");
+            cloud.of(&about, || {
+                let text = (cloud.below(5) > 0 || turn == 0).then(|| format!("text {turn} of {key}"));
+                let sender = if number % 2 == 0 { "website" } else { "backup" };
+                let key = key.clone();
+                if at_ms < for_ms && !cloud.left_out(&about) {
+                    cloud.after(at_ms, move |cloud| ask(cloud, sender, &key, text));
+                }
+                at_ms += if cloud.below(3) == 0 {
+                    cloud.below(500)
+                } else {
+                    cloud.below(for_ms / 2)
+                };
+            });
         }
     }
 }
@@ -204,7 +217,7 @@ fn send(cloud: &Rc<Cloud>, count: u64, for_ms: u64) {
 fn mishap(run: &mut Run, count: u64) {
     let cloud = run.cloud.clone();
     match cloud.below(40) {
-        0 => {
+        1 => {
             let jump = cloud.below(10 * MINUTE).cast_signed() - (3 * MINUTE).cast_signed();
             cloud.clock_ahead_ms.set(cloud.clock_ahead_ms.get() + jump);
             run.jumped = true;
@@ -216,7 +229,7 @@ fn mishap(run: &mut Run, count: u64) {
                 object.excuses.set(object.excuses.get() + 1);
             }
         }
-        1 => {
+        2 => {
             // A new version starts, with another plan. Everything that runs stops.
             let plan = plan(&cloud);
             cloud.plan.replace(plan.clone());
@@ -226,7 +239,7 @@ fn mishap(run: &mut Run, count: u64) {
                 cloud.stop(object);
             }
         }
-        2 => {
+        3 => {
             let key = format!("key-{}", cloud.below(count));
             let object = cloud.object(&key);
             if let Some(alert) = object.storage.borrow_mut().get_mut("alert") {
@@ -235,7 +248,7 @@ fn mishap(run: &mut Run, count: u64) {
                 run.damaged.insert(key);
             };
         }
-        3 => {
+        4 => {
             let list = cloud.object("the list");
             let mut list = list.storage.borrow_mut();
             if let Some((name, entry)) = list.iter_mut().find(|(name, _)| name.starts_with("open:")) {
@@ -247,15 +260,13 @@ fn mishap(run: &mut Run, count: u64) {
     }
 }
 
-/// Things go wrong for a while. All of it is decided here, by the seed.
-fn trouble(seed: u64, watch: bool) -> Run {
-    let cloud = Cloud::new(seed);
-    cloud.timeline.replace(watch.then(Vec::new));
-    connect(&cloud);
-    let plan = plan(&cloud);
+/// Things go wrong for a while. All of it is decided here, by the choices of the cloud.
+fn trouble(cloud: &Rc<Cloud>) -> Run {
+    connect(cloud);
+    let plan = plan(cloud);
     cloud.plan.replace(plan.clone());
     cloud.checks.set(true);
-    cloud.after(cloud.below(MINUTE), Cloud::check);
+    cloud.of("the check", || cloud.after(cloud.below(MINUTE), Cloud::check));
     // Each kind of fault happens in half of the runs, so that one doesn't always hide another.
     let some = |most: u64| if cloud.below(2) == 0 { 0 } else { 1 + cloud.below(most) };
     let faults = Faults {
@@ -273,7 +284,7 @@ fn trouble(seed: u64, watch: bool) -> Run {
     let refuse_change = some(200);
     cloud.presses.set(cloud.below(400));
     let many = match cloud.below(20) {
-        0 => 90,
+        19 => 90,
         1..5 => 20,
         _ => 5,
     };
@@ -290,25 +301,27 @@ fn trouble(seed: u64, watch: bool) -> Run {
         alarms_kept: faults.lose_alarm == 0,
         jumped: false,
     };
-    send(&cloud, count, for_ms);
+    send(cloud, count, for_ms);
     // Every minute, the faults can change, and other things happen.
     cloud.faults.set(faults);
     for minute in 1..=for_ms / MINUTE {
         cloud.run_until(start_ms + minute * MINUTE);
-        // A time in which nothing can be written, as when the store is full or the day's limit is used up.
-        let refuse_change = match cloud.below(10) {
-            0 => 1000,
-            1..4 => refuse_change,
-            // An outage often lasts longer than a minute.
-            4..8 if cloud.outage.get() > 0 => 1000,
-            _ => 0,
-        };
-        cloud.refuse(refuse_change == 1000, minute);
-        cloud.faults.set(Faults {
-            refuse_change,
-            ..faults
+        cloud.of(&format!("minute {minute}"), || {
+            // A time in which nothing can be written, as when the store is full or the day's limit is used up.
+            let refuse_change = match cloud.below(10) {
+                8 => 1000,
+                1..4 => refuse_change,
+                // An outage often lasts longer than a minute.
+                4..8 if cloud.outage.get() > 0 => 1000,
+                _ => 0,
+            };
+            cloud.refuse(refuse_change == 1000, minute);
+            cloud.faults.set(Faults {
+                refuse_change,
+                ..faults
+            });
+            mishap(&mut run, count);
         });
-        mishap(&mut run, count);
     }
     cloud.note(|| "the faults stop".into());
     cloud.refuse(false, 0);
@@ -335,6 +348,8 @@ struct Story {
     /// The plans that fit the messages of a round, and the text they had.
     plans: BTreeMap<u64, Vec<PlanFile>>,
     round_texts: BTreeMap<u64, String>,
+    /// How often each step was tried.
+    tries: BTreeMap<(u64, u32), usize>,
     /// How many last messages each chat took, and for which round the newest was.
     last_messages: BTreeMap<i64, (usize, u64)>,
     /// The rounds that went on after the faults had stopped.
@@ -351,6 +366,22 @@ impl Story {
             plans.iter().any(|file| {
                 (0..before.unwrap_or(steps(file)))
                     .all(|step| chat(file, step).is_none() || self.steps.contains_key(&(round, step)))
+            })
+        })
+    }
+
+    /// Whether the step before this one was tried again, if its message was refused and the plan had to wait (ENG-6).
+    /// Only waits of five minutes count, because one slow run can use up a shorter one.
+    fn tried_again(&self, round: u64, before: Option<u32>) -> bool {
+        self.plans.get(&round).is_none_or(|plans| {
+            plans.iter().any(|file| {
+                let Some(step) = before.unwrap_or(steps(file)).checked_sub(1) else {
+                    return true;
+                };
+                let waits = step + 1 == steps(file) || (step + 1).is_multiple_of(file.plan.steps_per_pass);
+                let refused = self.steps.get(&(round, step)) == Some(&0);
+                let long = file.plan.waits_ms[step as usize] >= 5 * MINUTE;
+                !(waits && refused && long) || self.tries[&(round, step)] > 1
             })
         })
     }
@@ -383,7 +414,7 @@ impl Story {
     }
 
     /// A message leaves. It must be true at that moment, and go to the right person.
-    fn message(&mut self, run: &Run, at_ms: u64, message: &Message, blind: bool) -> Result<(), String> {
+    fn message(&mut self, run: &Run, at_ms: u64, message: &Message, blind: bool, unsure: bool) -> Result<(), String> {
         let text = self.texts.iter().find(|text| message.text.starts_with(*text)).cloned();
         let text = text.ok_or_else(|| format!("nobody sent this text: {:?}", message.text))?;
         let later = [text.as_str(), EARLIER]
@@ -393,7 +424,7 @@ impl Story {
             format!("a message says something else later: {:?}", message.now_says)
         })?;
         let Some((round, step)) = message.place else {
-            return self.last_message(message, &text, blind);
+            return self.last_message(message, &text, blind, unsure);
         };
         that(self.ended.range(round..).next().is_none(), || {
             format!("round {round}, step {step}: a message leaves after someone saw that it is over (ENG-4)")
@@ -407,6 +438,10 @@ impl Story {
             format!("round {round}, step {step}: a message to the wrong person")
         })?;
         *self.steps.entry((round, step)).or_default() += usize::from(message.taken);
+        *self.tries.entry((round, step)).or_default() += 1;
+        that(unsure || self.tried_again(round, Some(step)), || {
+            format!("round {round}: the refused message before step {step} was never tried again (ENG-6)")
+        })?;
         that(blind || self.reached(round, Some(step)), || {
             format!("round {round}: someone before step {step} is skipped (ENG-7)")
         })?;
@@ -416,7 +451,7 @@ impl Story {
         Ok(())
     }
 
-    fn last_message(&mut self, message: &Message, text: &str, blind: bool) -> Result<(), String> {
+    fn last_message(&mut self, message: &Message, text: &str, blind: bool, unsure: bool) -> Result<(), String> {
         let round = self.newest;
         // If the list of people can't be read, a newer round can pass without anyone seeing it.
         that(blind || !self.answered.contains(&round), || {
@@ -424,6 +459,9 @@ impl Story {
         })?;
         that(blind || self.reached(round, None), || {
             format!("round {round}: the last message leaves before every step had its message (PLAN-5)")
+        })?;
+        that(unsure || self.tried_again(round, None), || {
+            format!("round {round}: the refused message of the last step was never tried again (ENG-6)")
         })?;
         // The text says which alert is meant.
         let mut meant = self.round_texts.iter().filter(|(_, of)| *of == text);
@@ -603,6 +641,8 @@ impl Run {
         let object = self.cloud.object(key);
         // A step whose person can't be looked up counts as refused, without a message.
         let blind = object.blind.get() > 0;
+        // After a jump of the clock or in a slow run, a wait can be over before another try.
+        let unsure = blind || self.jumped || object.slow.get() > 0;
         let messages = self.cloud.messages.borrow();
         let mut story = Story::default();
         for (at, (at_ms, event)) in self.cloud.seen.borrow().iter().enumerate() {
@@ -636,7 +676,7 @@ impl Run {
                     story.state(self, key, status, *round)?;
                 }
                 Seen::Message(at) if messages[*at].key == key => {
-                    story.message(self, *at_ms, &messages[*at], blind)?;
+                    story.message(self, *at_ms, &messages[*at], blind, unsure)?;
                 }
                 _ => {}
             }
@@ -714,57 +754,176 @@ impl Run {
 
 /// Runs one seed. Returns the pretend cloud, and which rule was broken.
 fn simulate(seed: u64, watch: bool) -> (Rc<Cloud>, Result<(), String>) {
-    let run = trouble(seed, watch);
-    let keys = run.keys();
-    let result = (|| {
+    let cloud = Cloud::new(seed);
+    let result = run(&cloud, later(seed), watch);
+    (cloud, result)
+}
+
+/// Whether a seed also looks at what is left after a month, which takes longer.
+fn later(seed: u64) -> bool {
+    (seed / 4).is_multiple_of(4)
+}
+
+/// Runs a cloud from start to end. A panic counts as a broken rule too, so that its seed isn't lost.
+fn run(cloud: &Rc<Cloud>, later: bool, watch: bool) -> Result<(), String> {
+    cloud.timeline.replace(watch.then(Vec::new));
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let run = trouble(cloud);
+        let keys = run.keys();
         run.calm(&keys)?;
         for key in &keys {
             run.check(key).map_err(|why| format!("{key}: {why}"))?;
         }
         run.check_limit()?;
-        that(run.cloud.wrong.borrow().is_empty(), || {
-            run.cloud.wrong.borrow()[0].clone()
-        })?;
+        that(cloud.wrong.borrow().is_empty(), || cloud.wrong.borrow()[0].clone())?;
         // Only where no alarm was lost. The check each minute doesn't look at alerts that ended (KEEP-4).
-        if run.alarms_kept && (seed / 4).is_multiple_of(4) {
+        if run.alarms_kept && later {
             run.later(&keys)
         } else {
             Ok(())
         }
-    })();
-    run.cloud.close();
-    (run.cloud, result)
+    }));
+    cloud.close();
+    result.unwrap_or_else(|panic| {
+        let text = panic.downcast_ref::<String>().map(String::as_str);
+        let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+        Err(format!("the pager: a panic: {}", text.unwrap_or_default()))
+    })
 }
 
-/// Says what broke, on which commit, what happened before, and how to see it again (SIM-5).
+/// Runs the choices of an earlier run, or what is left of them.
+fn replay(choices: &Choices, watch: bool) -> (Rc<Cloud>, Result<(), String>) {
+    let cloud = Cloud::replay(choices.clone());
+    let result = run(&cloud, choices.contains_key(LATER), watch);
+    (cloud, result)
+}
+
+/// The rule that was broken, without the alert, the round and the times.
+fn rule(why: &str) -> String {
+    why.chars().filter(|letter| !letter.is_ascii_digit()).collect()
+}
+
+/// Cuts a failing run down (SIM-5). It leaves out one list after the other, and then parts of each list or makes them
+/// zero, as long as the run still fails. `tries` limits the time.
+fn cut(mut choices: Choices, mut tries: usize, fails: impl Fn(&Choices) -> bool) -> Choices {
+    loop {
+        let before = choices.clone();
+        for name in before.keys() {
+            let mut fewer = choices.clone();
+            fewer.remove(name);
+            if fails(&fewer) {
+                choices = fewer;
+                continue;
+            }
+            let mut size = choices[name].len();
+            while size > 0 {
+                let mut at = 0;
+                while at < choices[name].len() && tries > 0 {
+                    tries -= 1;
+                    let end = (at + size).min(choices[name].len());
+                    let mut shorter = choices.clone();
+                    shorter.get_mut(name).unwrap().drain(at..end);
+                    let mut calmer = choices.clone();
+                    calmer.get_mut(name).unwrap()[at..end].fill(0);
+                    if fails(&shorter) {
+                        choices = shorter;
+                    } else {
+                        if calmer != choices && fails(&calmer) {
+                            choices = calmer;
+                        }
+                        at = end;
+                    }
+                }
+                size /= 2;
+            }
+        }
+        if choices == before || tries == 0 {
+            return choices;
+        }
+    }
+}
+
+/// What happened, without other alerts than the one that the reason names. Reading the same state again is no event.
+fn events(cloud: &Cloud, why: &str) -> Vec<String> {
+    let key = why.split(':').next().unwrap_or_default();
+    let timeline = cloud.timeline.borrow();
+    let about = timeline
+        .iter()
+        .flatten()
+        .filter(|line| line.contains(key) || !line.contains("key-"));
+    let mut about: Vec<_> = about.cloned().collect();
+    let what = |line: &str| line.split_once(" ms ").map(|(_, what)| what.to_owned());
+    about.dedup_by(|next, line| next.contains("State {") && what(next) == what(line));
+    about
+}
+
 fn explain(seed: u64, why: &str) -> String {
     let (cloud, _) = simulate(seed, true);
-    let timeline = cloud.timeline.take().unwrap();
-    let key = why.split(':').next().unwrap_or_default();
-    let about: Vec<_> = timeline
-        .iter()
-        .filter(|line| line.contains(key) || !line.contains("key-"))
-        .cloned()
-        .collect();
-    let commit = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output();
-    let commit = commit.map_or_else(
-        |_| "unknown".into(),
-        |commit| String::from_utf8_lossy(&commit.stdout).trim().to_owned(),
-    );
+    let about = events(&cloud, why);
     format!(
-        "seed {seed}, commit {commit}\n{why}\n\n{}\n\nSee it again: BELLROPE_SEED={seed} cargo test -p bellrope-cloudflare --test whole_pager one_seed",
+        "seed {seed}, commit {}\n{why}\n\n{}\n\nReplay it and cut it down: BELLROPE_SEED={seed} cargo test -p bellrope-cloudflare --test whole_pager one_seed",
+        commit(),
         about[about.len().saturating_sub(60)..].join("\n")
     )
 }
 
-/// Runs every fourth seed, and stops at the first that breaks a rule. Four tests share the work, so they can run at once.
-fn part(first: u64) {
-    let wanted = std::env::var("BELLROPE_PAGER_SEEDS").ok();
-    let seeds = wanted.map_or(SEEDS, |text| {
-        text.parse().expect("BELLROPE_PAGER_SEEDS must be a whole number")
+fn commit() -> String {
+    let commit = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output();
+    commit.map_or_else(
+        |_| "unknown".into(),
+        |commit| String::from_utf8_lossy(&commit.stdout).trim().to_owned(),
+    )
+}
+
+/// Cuts a failing seed down, and saves it as a test that runs every time.
+fn keep(seed: u64, why: &str) -> String {
+    let (cloud, _) = simulate(seed, true);
+    let all = events(&cloud, "").len();
+    let mut choices = cloud.choices.take();
+    if later(seed) {
+        choices.insert(LATER.into(), vec![]);
+    }
+    let broken = rule(why);
+    let choices = cut(choices, TRIES, |choices| {
+        replay(choices, false).1.is_err_and(|why| rule(&why) == broken)
     });
-    let (mut overlaps, mut limited) = (BTreeSet::new(), false);
-    for seed in (first..seeds).step_by(4) {
+    let (cloud, result) = replay(&choices, true);
+    let why = result.expect_err("the last run that was kept failed");
+    let left = events(&cloud, "");
+    let mut text = format!("# Seed {seed}, commit {}\n# {}\n", commit(), why.replace('\n', " "));
+    for (name, list) in &choices {
+        let list: Vec<_> = list.iter().map(u64::to_string).collect();
+        writeln!(text, "{name}: {}", list.join(" ")).unwrap();
+    }
+    let file = format!("{FAILURES}/seed-{seed}.txt");
+    fs::write(&file, &text).unwrap();
+    format!(
+        "cut down from {all} events to {}\n{why}\n\n{}\n\nsaved as {file}, which is a test from now on:\n{text}",
+        left.len(),
+        left[left.len().saturating_sub(80)..].join("\n")
+    )
+}
+
+/// A whole number from the environment.
+fn number(name: &str) -> Option<u64> {
+    let text = std::env::var(name).ok()?;
+    Some(text.parse().unwrap_or_else(|_| panic!("{name} must be a whole number")))
+}
+
+/// Runs every fourth seed, and stops at the first that breaks a rule. Four tests share the work, so they can run at once.
+///
+/// `BELLROPE_PAGER_SEEDS` is another number of seeds, and `BELLROPE_PAGER_FROM` the first one. With `BELLROPE_PAGER_MINUTES`,
+/// as many run as fit in that time.
+fn part(first: u64) {
+    let from = number("BELLROPE_PAGER_FROM").unwrap_or(0);
+    let seeds = number("BELLROPE_PAGER_SEEDS").unwrap_or(SEEDS);
+    let end = number("BELLROPE_PAGER_MINUTES").map(|minutes| Instant::now() + Duration::from_secs(minutes * 60));
+    let (mut overlaps, mut limited, mut tried) = (BTreeSet::new(), false, 0);
+    for seed in (from + first..).step_by(4) {
+        if end.map_or(seed >= from + seeds, |end| Instant::now() >= end) {
+            break;
+        }
+        tried += 4;
         let (cloud, result) = simulate(seed, false);
         if let Err(why) = result {
             panic!("{}", explain(seed, &why));
@@ -777,7 +936,8 @@ fn part(first: u64) {
             .any(|(_, seen)| matches!(seen, Seen::Limited { .. }));
     }
     // A smaller number is for a quick look, and can't reach everything.
-    if seeds < SEEDS {
+    println!("seed {} and every fourth after it: {} seeds", from + first, tried / 4);
+    if tried < SEEDS {
         return;
     }
     let missing: Vec<_> = OVERLAPS.iter().filter(|place| !overlaps.contains(*place)).collect();
@@ -808,13 +968,53 @@ fn the_whole_pager_keeps_its_promises_4() {
 /// Shows what happens with one seed, from `BELLROPE_SEED`.
 #[test]
 fn one_seed_gives_one_result() {
-    let seed = std::env::var("BELLROPE_SEED").map_or(42, |text| text.parse().expect("a whole number"));
+    let seed = number("BELLROPE_SEED").unwrap_or(42);
     let (first, result) = simulate(seed, true);
     let (again, _) = simulate(seed, true);
     assert_eq!(first.timeline, again.timeline, "the same seed must give the same run");
     if let Err(why) = result {
-        panic!("{}", explain(seed, &why));
+        panic!("{}\n\n{}", explain(seed, &why), keep(seed, &why));
     }
+}
+
+/// Every failure that `one_seed_gives_one_result` saved, on the code as it is now.
+#[test]
+fn a_failure_that_was_saved_never_comes_back() {
+    let files: Vec<_> = fs::read_dir(FAILURES)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert!(!files.is_empty(), "there is at least one saved failure");
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        let choices = lines.map(|line| {
+            let (name, list) = line.split_once(':').unwrap();
+            let list = list.split_whitespace().map(|number| number.parse().unwrap());
+            (name.into(), list.collect())
+        });
+        let choices = choices.collect();
+        let (cloud, result) = replay(&choices, true);
+        if let Err(why) = result {
+            panic!("{}: {why}\n\n{}", file.display(), events(&cloud, &why).join("\n"));
+        }
+    }
+}
+
+/// A made-up rule, that no alarm may be lost, is broken by one request and one lost alarm (SIM-5).
+#[test]
+fn a_failure_is_cut_down_to_a_few_events() {
+    let lost = |cloud: &Cloud| events(cloud, "").iter().any(|event| event.contains("is lost"));
+    let (cloud, _) = (0..)
+        .map(|seed| simulate(seed, true))
+        .find(|(cloud, _)| lost(cloud))
+        .unwrap();
+    let before = events(&cloud, "").len();
+    let choices = cut(cloud.choices.take(), TRIES, |choices| lost(&replay(choices, true).0));
+    let left = events(&replay(&choices, true).0, "");
+    assert!(before > 50 && left.len() < 10, "{before} events became {left:#?}");
+    let asked = left.iter().filter(|event| event.contains("Asked")).count();
+    assert_eq!(asked, 1, "{left:#?}");
 }
 
 /// The simulator found this. The earlier message took over the text of the new alert, and said that it was resolved.
