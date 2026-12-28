@@ -2,11 +2,11 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 13 are done. Milestone 14, which removes the Phase 0 example, is built and not deployed yet. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 14 are done. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet.
 
 **What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
-**Next:** deploy the Worker without the Phase 0 example, alone and before any other change (milestone 14). After that come the test with two people (milestone 15) and the install guide (milestone 16).
+**Next:** the install guide and the demo (milestone 16), and the test with two people (milestone 15).
 
 ## Waiting for the maintainer
 
@@ -33,7 +33,7 @@ These weren't met or shown when Phase 0 closed. They stay open as work.
 
 ## For the next session
 
-- The engine and the Phase 0 example are deployed on Cloudflare, with made-up alerts only. The next deployment deletes the example's stored alerts for good, and `mise run rollback` can't go back past it (FAIL-7). Afterwards, remove `ALERT_SECRET` from Cloudflare and from the secrets file. `mise run destroy` removes everything.
+- The engine is deployed on Cloudflare, with made-up alerts only. `mise run rollback` can't go back to a version that still had the Phase 0 example (FAIL-7). The example's secret, `ALERT_SECRET`, isn't used any more and can be removed. `mise run destroy` removes everything.
 - CPU time on Cloudflare: read `workersInvocationsAdaptive` in its analytics. It needs no test deployment, unlike the stored logs.
 - The project's settings stop an agent from merging. The maintainer merges, or tells a session to, and opens protected files for one session with `BELLROPE_UNLOCK=1`.
 - The dev container needs about five minutes to build when its tools changed, and about one minute otherwise.
