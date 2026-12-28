@@ -2,13 +2,13 @@
 
 use crate::log;
 use crate::open_alerts;
-use crate::pager::{alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS};
+use crate::pager::{alarm_at, busy, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS};
 use crate::plan_file::{self, name_at, PlanFile};
 use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use crate::telegram_object::{self, stored, tell};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use worker::js_sys::{Array, Number, Object, Reflect, JSON};
@@ -47,6 +47,8 @@ pub async fn post_text(object: &Stub, path: &str, text: &str) -> Result<Response
 pub struct Pager {
     state: State,
     env: Env,
+    /// The last sign of life of the run that sends messages, or zero. A stop forgets it, and the run too.
+    alive_ms: Cell<u64>,
 }
 
 impl Pager {
@@ -56,12 +58,26 @@ impl Pager {
         CloudflareHost {
             storage: self.state.storage(),
             env: &self.env,
+            alive_ms: &self.alive_ms,
             key,
             object_id: self.state.id().to_string(),
             opening: None,
             who: "the sender".into(),
             chats: OnceCell::new(),
         }
+    }
+
+    /// Does what the alert needs, and returns when to wake again. The alarm and the check each minute can both ask for
+    /// it, and a slow channel makes a run longer than a minute. So the second one only looks again later.
+    async fn run(&self, host: &CloudflareHost<'_>) -> Result<Option<u64>> {
+        let now_ms = host.now_ms();
+        if busy(self.alive_ms.get(), now_ms) {
+            return Ok(Some(now_ms.saturating_add(RETRY_MS)));
+        }
+        self.alive_ms.set(now_ms);
+        let next = wake(host).await;
+        self.alive_ms.set(0);
+        next
     }
 
     async fn answer(&self, mut request: Request) -> Result<Response> {
@@ -111,8 +127,7 @@ impl Pager {
             (Method::Post, "press") => return host.press(&request.text().await?).await,
             // The check each minute found this alert late. This doesn't rely on the alarm, which may be what failed.
             (Method::Post, "wake") => {
-                if let Some(due_ms) = wake(&host).await? {
-                    self.state.storage().delete_alarm().await?;
+                if let Some(due_ms) = self.run(&host).await? {
                     host.wake_by(due_ms).await?;
                 }
                 return Response::ok("");
@@ -128,7 +143,11 @@ impl Pager {
 
 impl DurableObject for Pager {
     fn new(state: State, env: Env) -> Self {
-        Self { state, env }
+        Self {
+            state,
+            env,
+            alive_ms: Cell::new(0),
+        }
     }
 
     /// Every failure is logged and answered, so that the sender knows the alert wasn't accepted.
@@ -149,7 +168,7 @@ impl DurableObject for Pager {
         let saved = self.state.storage().get("key").await.ok().flatten();
         let host = self.host(saved.or_else(|| self.state.id().name()).unwrap_or_default());
         // Cloudflare gives up on an alarm that fails six times, so this never leaves it to Cloudflare.
-        let next = match wake(&host).await {
+        let next = match self.run(&host).await {
             Ok(next) => next,
             Err(error) => {
                 host.log("alarm failed", &error.to_string());
@@ -194,9 +213,25 @@ pub fn to_store(number: u64) -> Result<JsValue> {
     Ok(value.into())
 }
 
+/// The storage key of a line of the history. Fixed-width numbers, so that storage order is the order of the history.
+fn line_key(line: u64) -> String {
+    format!("line:{line:020}")
+}
+
+/// Several values that are stored in one change.
+fn changes(values: [(String, Vec<u64>); 2]) -> Result<Object> {
+    let changes = Object::new();
+    for (name, numbers) in values {
+        let numbers = numbers.into_iter().map(to_store).collect::<Result<Array>>()?;
+        Reflect::set(&changes, &name.into(), &numbers)?;
+    }
+    Ok(changes)
+}
+
 struct CloudflareHost<'a> {
     storage: Storage,
     env: &'a Env,
+    alive_ms: &'a Cell<u64>,
     key: String,
     object_id: String,
     /// The text of the request that is handled, and who the current plan contacts. Private, so neither goes into a log.
@@ -288,7 +323,7 @@ impl CloudflareHost<'_> {
             &self.text().await?,
             self.button(place, Answer::Resolve)?,
         );
-        let Some(answer) = tell(self.env, &self.key, call).await else {
+        let Some(answer) = self.send(call).await else {
             return Ok(None);
         };
         let Some(message_id) = taken(200, &answer) else {
@@ -314,7 +349,7 @@ impl CloudflareHost<'_> {
                 continue;
             };
             let call = telegram::unanswered(chat, &self.key, &text);
-            let answer = tell(self.env, &self.key, call).await;
+            let answer = self.send(call).await;
             if answer.is_some_and(|answer| taken(200, &answer).is_some()) {
                 told.push(name.clone());
                 // After each one, so that a stop doesn't repeat it for those who have it.
@@ -372,7 +407,7 @@ impl CloudflareHost<'_> {
         let text = self.text().await?;
         for (chat, message_id, button) in messages {
             let call = telegram::answered(chat, message_id, &self.key, &text, &who, button);
-            tell(self.env, &self.key, call).await;
+            self.send(call).await;
         }
         Ok(found.size())
     }
@@ -405,6 +440,12 @@ impl CloudflareHost<'_> {
         // The answer is saved, so nothing that goes wrong here may undo it.
         tell(self.env, &self.key, telegram::reply(&query, outcome)).await;
         Response::ok("")
+    }
+
+    /// Sends something to Telegram during a run, and shows that the run is alive. It can take ten seconds each time.
+    async fn send(&self, call: telegram::Call) -> Option<String> {
+        self.alive_ms.set(self.now_ms());
+        tell(self.env, &self.key, call).await
     }
 
     fn button(&self, place: Place, answer: Answer) -> Result<Button> {
@@ -447,15 +488,7 @@ impl Host for CloudflareHost<'_> {
             },
         };
         let line = Line { at_ms, entry, at };
-        // Fixed-width numbers, so that storage order is the order of the history.
-        let changes = Object::new();
-        for (name, numbers) in [
-            ("alert".to_owned(), saved.write()),
-            (format!("line:{lines:020}"), line.write()),
-        ] {
-            let numbers = numbers.into_iter().map(to_store).collect::<Result<Array>>()?;
-            Reflect::set(&changes, &name.into(), &numbers)?;
-        }
+        let changes = changes([("alert".to_owned(), saved.write()), (line_key(lines), line.write())])?;
         let keep = |name: &str, text: &str| Reflect::set(&changes, &name.into(), &text.into());
         match (entry, &self.opening) {
             // Only a request brings a text and a plan. A round that comes back by itself keeps those it had (PLAN-2).
@@ -493,6 +526,22 @@ impl Host for CloudflareHost<'_> {
             return Err(Error::JsError("deliberate failure after saving".into()));
         }
         Ok(())
+    }
+
+    async fn note(&self, entry: Entry, at: Place) -> Result<()> {
+        let Some(mut saved) = self.saved().await? else {
+            return Ok(());
+        };
+        let line = Line {
+            at_ms: self.now_ms(),
+            entry,
+            at,
+        };
+        let name = line_key(saved.lines);
+        saved.lines = saved.lines.saturating_add(1);
+        self.storage
+            .put_multiple_raw(changes([("alert".to_owned(), saved.write()), (name, line.write())])?)
+            .await
     }
 
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<()> {

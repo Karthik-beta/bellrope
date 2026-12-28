@@ -35,6 +35,8 @@ export async function pretendTelegram(token: string) {
   const refusing = new Set<number>();
   /** Chats whose messages never get an answer. */
   const silent = new Set<number>();
+  /** The texts that they were sent. */
+  const ignored: string[] = [];
   const queries = new Set<string>();
   let webhook = { url: "", secret: "" };
   let updates = 0;
@@ -84,7 +86,10 @@ export async function pretendTelegram(token: string) {
       if (bot === `bot${token}`) {
         try {
           const call = JSON.parse(body) as Call;
-          if (silent.has(call.chat_id)) return;
+          if (silent.has(call.chat_id)) {
+            ignored.push(call.text);
+            return;
+          }
           reply = answer(method, call);
         } catch {
           reply = no(400, "Bad Request: can't parse JSON");
@@ -112,6 +117,7 @@ export async function pretendTelegram(token: string) {
     messages,
     refusing,
     silent,
+    ignored,
     /** Presses a button of a message, also of an older copy of it. Returns the status, and what the person saw. */
     async press(message: Message, label: string, person = message.chat_id): Promise<[number, string | undefined]> {
       const button = message.reply_markup?.inline_keyboard.flat().find(({ text }) => text === label);

@@ -2,7 +2,7 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{alarm_at, handle, report, retry_at, wake, KEEP_MS, MOST_MESSAGES, RETRY_MS};
+use bellrope_cloudflare::pager::{alarm_at, busy, handle, report, retry_at, wake, KEEP_MS, MOST_MESSAGES, RETRY_MS};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use pocket::{now, Crash, Pocket};
 
@@ -291,6 +291,22 @@ fn after_an_answer_nobody_else_is_contacted() {
         run(&host, 1_000);
         assert_eq!((steps(&host), host.last_messages.get()), (vec![0], 0));
         assert!(host.timers.borrow().is_empty());
+    }
+}
+
+/// ENG-8: the message was sent, so the history says so, although it changes nothing any more.
+#[test]
+fn a_message_that_was_on_its_way_during_the_answer_is_in_the_history() {
+    for (refused, entry) in [(false, Entry::Taken), (true, Entry::Refused)] {
+        let host = Pocket::default();
+        host.refuses.borrow_mut().extend(refused.then_some(0));
+        receive(&host, &plan(&[10, 10], None)).unwrap();
+        host.resolved_meanwhile.set(true);
+        run(&host, 100);
+        let place = Place { round: 0, step: 0 };
+        assert_eq!(*host.history.borrow(), [(Entry::Opened, place), (entry, place)]);
+        assert_eq!((steps(&host), status(&host)), (vec![0], Some(Status::Resolved)));
+        assert_eq!(host.changed_ms.get(), Some(0), "it is deleted 30 days after it ended");
     }
 }
 
@@ -626,6 +642,12 @@ fn an_alarm_that_is_a_minute_late_is_set_again() {
     let now_ms = 100_000;
     assert_eq!(alarm_at(Some(40_000), now_ms + 9, now_ms), None, "it may still come");
     assert_eq!(alarm_at(Some(39_999), now_ms + 9, now_ms), Some(now_ms + 1));
+}
+
+#[test]
+fn a_run_that_shows_no_sign_of_life_for_half_a_minute_is_over() {
+    assert!(busy(100_000, 100_000) && busy(100_000, 129_999));
+    assert!(!busy(100_000, 130_000) && !busy(0, 130_000));
 }
 
 #[test]

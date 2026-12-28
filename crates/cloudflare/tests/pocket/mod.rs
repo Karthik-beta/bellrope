@@ -42,6 +42,8 @@ pub struct Pocket {
     pub stop: Cell<Option<Stop>>,
     /// The steps whose messages the channel refuses.
     pub refuses: RefCell<BTreeSet<u32>>,
+    /// Someone resolves the alert while its next message is on its way.
+    pub resolved_meanwhile: Cell<bool>,
     /// Every message that the channel was given.
     pub messages: RefCell<Vec<Place>>,
     /// Those that it took, so that a person has them.
@@ -100,6 +102,12 @@ impl Host for Pocket {
         }
     }
 
+    async fn note(&self, entry: Entry, at: Place) -> Result<(), Crash> {
+        self.change()?;
+        self.history.borrow_mut().push((entry, at));
+        Ok(())
+    }
+
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Crash> {
         self.change()?;
         let mut timers = self.timers.borrow_mut();
@@ -134,6 +142,11 @@ impl Host for Pocket {
 
     async fn contact(&self, place: Place) -> bool {
         self.messages.borrow_mut().push(place);
+        if self.resolved_meanwhile.take() {
+            if let Some((alert, _)) = self.saved.borrow_mut().as_mut() {
+                alert.status = Status::Resolved;
+            }
+        }
         let taken = !self.refuses.borrow().contains(&place.step);
         if taken {
             self.taken.borrow_mut().push(place);
