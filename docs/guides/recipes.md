@@ -138,6 +138,26 @@ A new code for the same name moves that person to another Telegram account. The 
 
 **Done when** the person sees the test message.
 
+## Remove a person
+
+Only the owner can do this, with the same secrets file and address as above.
+
+1. See who is connected: `mise run setup:people -- FILE URL`. It shows names only.
+2. Remove one: `mise run setup:remove -- FILE URL alex`. A link that was made for them and not yet used stops working.
+3. Take their name out of the plan, and deploy it. Until then their steps are skipped.
+
+From then on they count as someone who hasn't connected:
+
+- A step that reaches them goes on to the next one at once, also in an open alert. The last step before the plan repeats or ends still waits its time, as after any refusal. They don't get the last message.
+- Their buttons change nothing, and they read that they aren't in the plan of the alert.
+- If they were already contacted and the alert waits for them, it waits until their time is over.
+- Messages that they already have stay in their chat, and can still be changed to show who answered.
+- A message that was being sent in the same seconds can still reach them.
+
+If nobody in the plan is connected any more, new alerts aren't accepted. To bring a person back, connect them again.
+
+**Done when** the list no longer has the name.
+
 ## Repair CI
 
 1. Run `mise run explain -- PR`, or read the job `passed`. Each failure names its place, the lines of the log that matter, the command that repeats it, and the fix.

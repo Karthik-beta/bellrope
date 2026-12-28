@@ -156,6 +156,8 @@ It prints a link that works once, for 15 minutes. Give it only to that person. W
 
 **Check:** the person sees a test message from the bot. A step for someone who isn't connected is skipped.
 
+`mise run setup:people -- FILE URL` lists who is connected, and `mise run setup:remove -- FILE URL NAME` [removes a person](recipes.md#remove-a-person).
+
 ## 10. Send a made-up alert (the agent sends, a person answers)
 
 Tell the person that a test is coming. This reads the sender's secret from the file without showing it:

@@ -1,8 +1,8 @@
 //! What is said to Telegram and read from it, without Telegram (TEL-1 to TEL-6). Every number and name is made up.
 
 use bellrope_cloudflare::telegram::{
-    alert, answered, connect, connected, from_telegram, invite, press, read_update, reply, taken, unanswered, Button,
-    Call, Outcome, Update, CODE_FOR_MS,
+    alert, answered, connect, connected, from_telegram, invite, press, read_update, remove, reply, taken, unanswered,
+    Book, Button, Call, Outcome, Update, CODE_FOR_MS,
 };
 use bellrope_core::engine::{Alert, Answer, Place, Plan, Status};
 use serde_json::{json, Value};
@@ -381,6 +381,21 @@ fn a_code_ends_after_its_time_or_when_the_person_gets_another() {
 
     invite(&mut waiting, "ben", random(1), 5 + CODE_FOR_MS);
     assert_eq!(waiting.len(), 1, "a code that ended is removed");
+}
+
+#[test]
+fn removing_a_person_forgets_their_chat_and_their_code() {
+    let mut book = Book::default();
+    let code = invite(&mut book.waiting, "ada", random(0), 0);
+    assert!(!remove(&mut book, "ada"), "ada hasn't connected");
+    assert_eq!(connect(&mut book.waiting.clone(), &code, 0).as_deref(), Some("ada"));
+
+    book.chats.extend([("ada".into(), ADA), ("ben".into(), BEN)]);
+    invite(&mut book.waiting, "ben", random(1), 0);
+    assert!(remove(&mut book, "ada"));
+    assert_eq!(book.chats.into_iter().collect::<Vec<_>>(), [("ben".into(), BEN)]);
+    assert_eq!(book.waiting.len(), 1);
+    assert_eq!(connect(&mut book.waiting, &code, 0), None);
 }
 
 #[test]

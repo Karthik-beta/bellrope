@@ -399,6 +399,16 @@ pub fn invite(waiting: &mut Vec<Invite>, person: &str, random: [u8; 16], now_ms:
     code
 }
 
+/// Forgets how to reach a person, and any code that waits for them (TEL-7). `false` means that they hadn't
+/// connected, and nothing changed.
+pub fn remove(book: &mut Book, person: &str) -> bool {
+    let connected = book.chats.remove(person).is_some();
+    if connected {
+        book.waiting.retain(|invite| invite.person != person);
+    }
+    connected
+}
+
 /// Finds whose code a text is, and uses it up. The text can also be `/start CODE`, which Telegram sends for a link
 /// such as `https://t.me/BOT?start=CODE`.
 ///

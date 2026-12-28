@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   address,
+  asOwner,
   bot,
   clean,
   connect,
@@ -264,6 +265,37 @@ test("the last message is repeated only for whoever hasn't got it", async () => 
   await until("the last message", () => last(sam)[0]);
   await sleep(5000);
   assert.deepEqual([last(alex).length, last(sam).length], [1, 1]);
+});
+
+test("a removed person can't be reached or answer, until they connect again", async (t) => {
+  t.after(async () => {
+    await restart(usual);
+    await connect(telegram, "sam", sam);
+  });
+  await restart(plan("step sam 10s", "step alex 10s", "step sam 10m", "step alex 10s"));
+  for (const wrong of ["", senders[0]?.secret ?? ""]) {
+    assert.equal((await asOwner("people", "", wrong))[0], 401);
+    assert.equal((await asOwner("remove", "sam", wrong))[0], 401);
+  }
+  await call("POST", "leaver");
+  const theirs = await message("leaver", sam);
+  assert.deepEqual(await asOwner("remove", "sam"), [200, "removed"]);
+  assert.deepEqual(await asOwner("remove", "sam"), [404, "sam isn't connected, so nothing was changed"]);
+  const [, names] = await asOwner("people", "");
+  assert.ok(names.includes('"alex"') && !names.includes('"sam"') && !names.includes(String(alex)), names);
+  assert.deepEqual(await telegram.press(theirs, "Resolve"), [
+    200,
+    "You aren't in the plan of this alert. Nothing changed.",
+  ]);
+  const first = await message("leaver", alex);
+  // Their next step counts as refused at once, so nobody waits those ten minutes.
+  await until("the next message", () => about("leaver", alex).find((sent) => sent !== first));
+  await until("the last message", () => about("leaver", alex).find((sent) => sent.text.includes("Nobody answered")));
+  const happened = events(await call("GET", "leaver"));
+  assert.ok(happened.includes("refused 2") && happened.includes("taken 3"), happened.join());
+  assert.equal(about("leaver", sam).length, 1);
+  codes.push(await connect(telegram, "sam", sam));
+  assert.match((await asOwner("people", ""))[1], /"sam"/);
 });
 
 // The last test, because it reads the log of all the others.

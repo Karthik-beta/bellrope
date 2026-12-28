@@ -41,7 +41,17 @@ import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
 import { failuresIn, failuresOf, overlapsWith, placeIn, relevant, summary, whyNoReport } from "./report.mjs";
 import { secretsIn } from "./secrets.mjs";
-import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken, setHeartbeat } from "./setup.mjs";
+import {
+  addSender,
+  ask,
+  connectTelegram,
+  createSecrets,
+  inviteLink,
+  people,
+  removePerson,
+  replaceToken,
+  setHeartbeat,
+} from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
@@ -1221,6 +1231,36 @@ test("a problem with Telegram never shows the token", () =>
       (api) => fails(api, /no usable answer to getMe/),
     );
     await fails("http://127.0.0.1:1", /no usable answer to getMe/);
+  }));
+
+test("the owner lists who is connected, and removes a person", () =>
+  withSecrets(async (file) => {
+    createSecrets(file, TOKEN);
+    const authorization = `Bearer ${saved(file).OWNER_SECRET}`;
+    await withServer(
+      ({ path }) => [200, path === "/people" ? ["alex", "sam"] : "removed"],
+      async (address, asked) => {
+        assert.deepEqual(await people(file, address), ["alex", "sam"]);
+        await removePerson(file, address, "sam");
+        assert.deepEqual(asked, [
+          { path: "/people", body: "", authorization },
+          { path: "/remove", body: "sam", authorization },
+        ]);
+      },
+    );
+    await withServer(
+      () => [404, "sam isn't connected, so nothing was changed"],
+      (address) => assert.rejects(removePerson(file, address, "sam"), /404: sam isn't connected/),
+    );
+    // Whatever answers at a wrong address must not count, and its text isn't printed as a name.
+    for (const reply of ["<html>", "[1]", '["Not a name"]'])
+      await withServer(
+        () => [200, reply],
+        async (address) => {
+          await assert.rejects(people(file, address), /isn't a list of names/);
+          await assert.rejects(removePerson(file, address, "sam"), /isn't the Worker's/);
+        },
+      );
   }));
 
 test("a person gets a link with a code, and a refusal says why", () =>
