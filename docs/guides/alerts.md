@@ -48,7 +48,7 @@ curl --silent --show-error --fail \
 
 ## Check until someone answers
 
-Accepted doesn't mean that a person knows. If Bellrope, Cloudflare or Telegram stops working, nothing inside Bellrope can say so. Whoever sends an alert has to notice.
+Accepted doesn't mean that a person knows. If Bellrope, Cloudflare or Telegram stops working, nothing inside Bellrope can say so. Whoever sends an alert has to notice, also when [the heartbeat](install.md#get-a-warning-when-bellrope-stops) is on: it doesn't show a problem with Telegram or with one alert.
 
 1. Before you send, know how long the problem can wait, and how to reach a person without Bellrope.
 2. Read the alert every five minutes until its `status` is `acknowledged` or `resolved`.

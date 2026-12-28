@@ -65,9 +65,13 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
     );
   });
   const seconds = (Date.now() - began) / 1000;
+  // The runtime prints a request a moment after it answers. Once this one is printed, the agent's are too.
+  const end = `GET /end-of-${id} 404`;
+  await (await fetch(`${address()}/end-of-${id}`)).text();
+  await printed(new RegExp(end));
   const answers = [
     ...output()
-      .slice(already)
+      .slice(already, output().indexOf(end))
       .matchAll(/\b(?:GET|POST|PUT|DELETE|PATCH) \/\S* (\d{3})\b/g),
   ];
   const reply = await fetch(`${address()}/pager/${id}`, { headers: { authorization: `Bearer ${secret}` } });
