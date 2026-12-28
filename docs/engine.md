@@ -98,6 +98,18 @@ It settles these rules for the code:
 
 It doesn't cover several alerts at once (ENG-9), a timer that never fires (ENG-10), saved data of older versions (ENG-11), or how long anything takes. That an alert always ends (ENG-2) follows from two things: whatever is still to happen has a timer, and each such timer moves the alert on.
 
+### What the model of overlapping events shows
+
+[`spec/overlap.qnt`](../spec/overlap.qnt) describes one alert that handles several events at once: the alarm, the check each minute, senders and buttons. It follows Cloudflare's rules, which it links. No other event runs while the alert reads or changes its storage. Others can run while it waits for Telegram, for the list of people or for the list of open alerts. The single alarm is part of it: it can be set, moved, lost and repeated. An object can stop at any point, and a run can be silent for more than 30 seconds.
+
+These promises hold in every state of two small versions, and in 20,000 random histories of a larger one: ENG-1 to ENG-5, ENG-8, ENG-10 and SIM-1. The last message only goes out while the alert is unanswered (PLAN-5).
+
+- **It found a bug.** A run read the alert, waited for the list of people, and then sent the message, also when someone had answered meanwhile (ENG-4). The last message could go out in the same way after the alert had started again. The alert is now read again right before each message.
+- **A request to resolve that arrives late can end a new round.** The model shows this when a sender starts the new round without waiting for the answer. It doesn't happen when the sender waits. The request names no round, so the pager can't tell. This is still open, as part of [FAIL-11](failures.md).
+- **A slow call to another part can still repeat a message.** Only Telegram has a time limit, of 10 seconds. If a run waits more than 30 seconds for the list of people or of open alerts, another run starts, and both can send. ENG-5 allows that, and the history shows it.
+
+ENG-6 and ENG-7 are covered by the first model, and only as far as their steps are part of this one. ENG-9 and ENG-11 aren't covered, and neither are exact times or the limit of messages in one run. [`PROOFS.md`](../PROOFS.md#checked-in-every-reachable-state) says which earlier bugs the model finds.
+
 ## What one object for each alert costs
 
 Measured on Cloudflare on 27 December 2026. Both versions got the same 60 made-up alerts, one at a time, and each alert was read once afterwards.

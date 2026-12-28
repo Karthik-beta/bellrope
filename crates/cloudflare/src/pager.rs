@@ -48,7 +48,9 @@ pub const MOST_MESSAGES: u32 = 40;
 /// Everything the engine needs from the outside, for one alert.
 ///
 /// No change may be lost while a later one is kept, and nothing may leave the program before the changes
-/// that came first are stored. While storage is read or changed, no other event may be handled.
+/// that came first are stored. While storage is read or changed, no other event may be handled. Each `.await` here and
+/// in `engine_object.rs` is marked `// storage` if that holds, or `// others` if other events of the same alert can run
+/// meanwhile. After one of those, what was read before may be old. `spec/overlap.qnt` says what can happen (SIM-2).
 #[expect(async_fn_in_trait, reason = "only used inside this project, on one thread")]
 pub trait Host {
     /// What a failed call returns.
@@ -74,8 +76,9 @@ pub trait Host {
     async fn wake_by(&self, at_ms: u64) -> Result<(), Self::Error>;
     /// Tells the list of open alerts when this one has something to do. `None` takes it off the list (KEEP-2).
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
-    /// Sends the message of a step, and says whether the channel took it.
-    async fn contact(&self, place: Place) -> bool;
+    /// Sends the message of a step, and says whether the channel took it. `None` means that the alert moved on before
+    /// the message could go out, so nothing was sent.
+    async fn contact(&self, place: Place) -> Option<bool>;
     /// Changes earlier messages to show who answered, `most` of them in one call (TEL-5). Returns how many it tried.
     /// It never fails, because the answer is saved already and nothing may depend on this.
     async fn show_answer(&self, most: u32) -> u32;
@@ -99,7 +102,7 @@ pub trait Host {
 ///
 /// Returns the host's error and stops at the action that failed. The event can then be repeated.
 pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Result<Option<Alert>, H::Error> {
-    let saved = host.load().await?;
+    let saved = host.load().await?; // storage
     let alert = saved.as_ref().map(|(alert, _)| *alert);
     let nobody = Plan {
         waits_ms: Vec::new(),
@@ -126,16 +129,17 @@ pub async fn handle<H: Host>(host: &H, plan: Option<&Plan>, event: Event) -> Res
                     Timer::Step(_) => host.now_ms(),
                     Timer::Return { .. } => due_ms,
                 };
-                host.wake_by(wake_ms).await?;
-                host.set_timer(timer, due_ms).await?;
+                host.wake_by(wake_ms).await?; // storage
+                host.set_timer(timer, due_ms).await?; // storage
             }
             Action::Save { alert, entry, at } => {
                 if matches!(entry, Entry::Acknowledged | Entry::Resolved) {
                     // The earlier messages are changed by the next wake, so that whoever answered doesn't wait for it.
-                    host.wake_by(host.now_ms()).await?;
+                    host.wake_by(host.now_ms()).await?; // storage
                 }
-                host.save(alert, plan, entry, at).await?;
+                host.save(alert, plan, entry, at).await?; // others
             }
+            // storage
             Action::RemoveTimer(timer) => host.remove_timer(timer).await?,
             // Asked for by the timer above, and sent by `wake`.
             Action::Contact(_) => {}
@@ -167,6 +171,7 @@ fn unused(round: u64) -> Alert {
 pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     let mut left = MOST_MESSAGES;
     // Before the timers, so that a refused step gets a last try when its time is over.
+    // storage
     let waiting = refused(host).await?;
     // Not in the run right after the refusal.
     let ready = |(_, started_ms, wait_ms): &(Place, u64, u64)| {
@@ -174,54 +179,58 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     };
     if let Some((place, ..)) = waiting.filter(ready) {
         left -= 1;
-        if host.contact(place).await {
-            allow_time(host, place).await?;
-            told(host, place, true).await?;
+        // others
+        if host.contact(place).await == Some(true) {
+            allow_time(host, place).await?; // storage
+            told(host, place, true).await?; // others
         }
     }
     loop {
         // First, because a run that comes late would otherwise time out a step whose message never went out.
-        left = send(host, left).await?;
+        left = send(host, left).await?; // others
         if left == 0 {
             break;
         }
         // One at a time, because handling a timer can move the others.
         let now_ms = host.now_ms();
-        let earliest = host.timers().await?.into_iter().min_by_key(|(due_ms, _)| *due_ms);
+        let earliest = host.timers().await?.into_iter().min_by_key(|(due_ms, _)| *due_ms); // storage
         let Some((_, timer)) = earliest.filter(|(due_ms, _)| *due_ms <= now_ms) else {
             break;
         };
-        handle(host, None, Event::Fired { timer, now_ms }).await?;
+        handle(host, None, Event::Fired { timer, now_ms }).await?; // others
     }
     if left > 0 {
-        left = left.saturating_sub(host.show_answer(left).await);
+        left = left.saturating_sub(host.show_answer(left).await); // others
     }
     let mut again = left == 0;
+    // storage
     if let Some(until_ms) = host.last_message_until().await? {
         // It can go to as many people as one run can reach, so it gets a run of its own.
         if left < MOST_MESSAGES {
             again = true;
+        // others
         } else if host.send_last_message().await || host.now_ms() >= until_ms {
-            host.last_message_done().await?;
+            host.last_message_done().await?; // storage
         }
     }
     if again {
         let now_ms = host.now_ms();
-        host.list_open(Some(now_ms)).await?;
+        host.list_open(Some(now_ms)).await?; // others
         return Ok(Some(now_ms));
     }
-    let next = report(host).await?;
+    let next = report(host).await?; // others
     if next.is_some() {
         return Ok(next);
     }
     // Read again, because the alert can have started over while the list was told.
+    // storage
     let Some(delete_ms) = delete_at(host).await? else {
         return Ok(None);
     };
     if host.now_ms() < delete_ms {
         return Ok(Some(delete_ms));
     }
-    host.delete().await?;
+    host.delete().await?; // storage
     Ok(None)
 }
 
@@ -230,12 +239,13 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 /// An acknowledged alert that never comes back has ended too: the only thing that can still happen is that
 /// its sender resolves it or starts it again.
 async fn delete_at<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    // storage
     let ended = host.load().await?.is_some_and(|(alert, _)| match alert.status {
         Status::Open => false,
         Status::Acknowledged => !alert.returns,
         Status::Resolved | Status::Unanswered => true,
     });
-    let changed_ms = host.changed_ms().await?;
+    let changed_ms = host.changed_ms().await?; // storage
     Ok(changed_ms
         .filter(|_| ended)
         .map(|changed_ms| changed_ms.saturating_add(KEEP_MS)))
@@ -245,7 +255,7 @@ async fn delete_at<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 pub async fn retry_at<H: Host>(host: &H) -> u64 {
     let now_ms = host.now_ms();
     // If not even the timers can be read, the usual wait is all that is known.
-    let timers = host.timers().await.unwrap_or_default();
+    let timers = host.timers().await.unwrap_or_default(); // storage
     let ahead = timers.into_iter().map(|(due_ms, _)| due_ms);
     // A timer that is already late may be what failed, so it waits like everything else.
     ahead
@@ -264,11 +274,13 @@ pub async fn retry_at<H: Host>(host: &H) -> u64 {
 ///
 /// Returns the host's error. The list then still holds an earlier time, or the sender knows of the failure.
 pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
+    // storage
     let next = if unsent(host).await?.is_some() {
         Some(host.now_ms())
     } else {
-        let again = host.last_message_until().await?;
+        let again = host.last_message_until().await?; // storage
         let again = again.map(|until_ms| until_ms.min(host.now_ms().saturating_add(LAST_MESSAGE_EVERY_MS)));
+        // storage
         let retry = refused(host).await?.and_then(|(_, started_ms, wait_ms)| {
             // After 30 seconds, 2 minutes, 8 minutes and so on, because each try costs stored rows.
             let mut tries = std::iter::successors(Some(RETRY_MS), |after_ms| after_ms.checked_mul(4));
@@ -276,10 +288,10 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
             // The last try comes when the step's time is over.
             Some(started_ms.saturating_add(after_ms.min(wait_ms)))
         });
-        let timers = host.timers().await?.into_iter().map(|(due_ms, _)| due_ms);
+        let timers = host.timers().await?.into_iter().map(|(due_ms, _)| due_ms); // storage
         timers.chain(again).chain(retry).min()
     };
-    host.list_open(next).await?;
+    host.list_open(next).await?; // others
     Ok(next)
 }
 
@@ -288,13 +300,17 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
 async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
     // A refused message leads to the next step at once, until the plan repeats (ENG-6). So this can send several.
     while left > 0 {
+        // storage
         let Some(place) = unsent(host).await? else {
             break;
         };
         left -= 1;
+        // storage
         allow_time(host, place).await?;
-        let taken = host.contact(place).await;
-        told(host, place, taken).await?;
+        // others
+        if let Some(taken) = host.contact(place).await {
+            told(host, place, taken).await?; // others
+        }
     }
     Ok(left)
 }
@@ -302,12 +318,13 @@ async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
 /// Handles what the channel said about a message. If someone answered while it was on its way, only the history
 /// changes, because every attempt is in it (ENG-8).
 async fn told<H: Host>(host: &H, place: Place, taken: bool) -> Result<(), H::Error> {
+    // storage
     let Some((alert, _)) = host.load().await? else {
         return Ok(());
     };
     if alert.status != Status::Open || alert.place != place {
         let entry = if taken { Entry::Taken } else { Entry::Refused };
-        return host.note(entry, place).await;
+        return host.note(entry, place).await; // storage
     }
     let now_ms = host.now_ms();
     let event = if taken {
@@ -315,28 +332,29 @@ async fn told<H: Host>(host: &H, place: Place, taken: bool) -> Result<(), H::Err
     } else {
         Event::Refused { place, now_ms }
     };
-    handle(host, None, event).await.map(|_| ())
+    handle(host, None, event).await.map(|_| ()) // others
 }
 
 /// Starts the wait of a step again if its message goes out late. Otherwise an outage, or a refusal that lasted, would
 /// leave the person no time to answer.
 async fn allow_time<H: Host>(host: &H, place: Place) -> Result<(), H::Error> {
+    // storage
     let Some((started_ms, wait_ms)) = time_of(host, place).await? else {
         return Ok(());
     };
     let now_ms = host.now_ms();
     if now_ms.saturating_sub(started_ms) > LOST_MS.min(wait_ms / 2) {
         host.set_timer(Timer::Step(place), now_ms.saturating_add(wait_ms))
-            .await?;
+            .await?; // storage
     }
     Ok(())
 }
 
 /// When the wait of a step started, and how long it is.
 async fn time_of<H: Host>(host: &H, place: Place) -> Result<Option<(u64, u64)>, H::Error> {
-    let timers = host.timers().await?;
+    let timers = host.timers().await?; // storage
     let due_ms = timers.iter().find(|(_, timer)| *timer == Timer::Step(place));
-    let saved = host.load().await?;
+    let saved = host.load().await?; // storage
     let wait_ms = saved.and_then(|(_, plan)| plan.waits_ms.get(place.step as usize).copied());
     Ok(due_ms
         .zip(wait_ms)
@@ -346,18 +364,19 @@ async fn time_of<H: Host>(host: &H, place: Place) -> Result<Option<(u64, u64)>, 
 /// The step that waits although its message was refused, when it started and how long it waits. The channel gets
 /// the message again during that time (ENG-6).
 async fn refused<H: Host>(host: &H) -> Result<Option<(Place, u64, u64)>, H::Error> {
+    // storage
     let Some((alert, _)) = host.load().await? else {
         return Ok(None);
     };
     if alert.status != Status::Open || !alert.refused || alert.sent {
         return Ok(None);
     }
-    let time = time_of(host, alert.place).await?;
+    let time = time_of(host, alert.place).await?; // storage
     Ok(time.map(|(started_ms, wait_ms)| (alert.place, started_ms, wait_ms)))
 }
 
 /// The step whose message the channel hasn't taken yet.
 async fn unsent<H: Host>(host: &H) -> Result<Option<Place>, H::Error> {
-    let saved = host.load().await?;
+    let saved = host.load().await?; // storage
     Ok(saved.and_then(|(alert, plan)| decide(&plan, Some(alert), Event::Restarted).contact))
 }

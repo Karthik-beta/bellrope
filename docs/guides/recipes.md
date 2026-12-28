@@ -38,6 +38,16 @@ Common jobs, step by step. Each one ends with what "done" means. For every job, 
 
 **Done when** the model check passes and the replay covers the action.
 
+## Add a point where the code waits
+
+This is about each `.await` in `crates/cloudflare/src/pager.rs` and `engine_object.rs`.
+
+1. End the line with `// storage` if it only reads or changes storage, or with `// others` if other events of the same alert can run meanwhile. If the formatter moves the mark, put it on a line of its own above.
+2. Run `node tools/architecture.mjs`. It says which mark is right.
+3. After a wait for others, read the alert again before you act on it. Add the new wait to `spec/overlap.qnt`, and run `BELLROPE_MODEL=overlap node tools/model.mjs`.
+
+**Done when** both checks pass.
+
 ## Change what is stored
 
 Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).

@@ -1,4 +1,5 @@
 // Keeps the core free of the outside world, and Cloudflare inside its adapter (RS-2, ARC-1, ARC-3, ARC-4).
+// Also keeps every waiting point of an alert's object marked (SIM-2).
 import { spawnSync } from "node:child_process";
 import { git, isMain, lines, read, report, root } from "./lib.mjs";
 
@@ -57,6 +58,71 @@ export const missingLints = (file, text) =>
     ? []
     : [`${file}: add [lints] with workspace = true, which forbids unsafe code (RS-2)`];
 
+/** Where an alert's object waits. */
+const WAITING = ["crates/cloudflare/src/pager.rs", "crates/cloudflare/src/engine_object.rs"];
+/** The calls to storage during which Cloudflare runs no other event. `sync` isn't one of them. */
+const ALONE =
+  /^(storage\.|\)\??\.)(get|put|put_multiple_raw|delete|delete_all|list|list_with_options|get_alarm|set_alarm)$|^stored$/;
+
+/**
+ * What each `.await` waits for, such as `host.save`, with its line.
+ * @param {string} text
+ */
+function waits(text) {
+  // Comments become spaces, so that every position stays the same.
+  const code = text.replace(/\/\/.*/g, (comment) => " ".repeat(comment.length));
+  return [...code.matchAll(/\.await\b/g)].map(({ index }) => {
+    let at = code.slice(0, index).trimEnd().length;
+    for (let open = 0; at > 0;) {
+      at -= 1;
+      open += { ")": 1, "(": -1 }[code[at] ?? ""] ?? 0;
+      if (open === 0) break;
+    }
+    const call = code.slice(0, at).replace(/::<[^;{}]*>$/, "");
+    const [, owner = "", name = ""] = call.match(/((?:\w+|\)\??)\s*\.\s*|\w+::)?(\w+)$/) ?? [];
+    return { line: code.slice(0, index).split("\n").length, call: owner.replace(/\s/g, "") + name };
+  });
+}
+
+/**
+ * Waiting points without the right mark. `// storage` means that nothing else can run meanwhile, and `// others` that
+ * other events of the same alert can, so `spec/overlap.qnt` must cover it. A function that waits for others anywhere
+ * is itself such a wait. What isn't known counts as others.
+ * @param {Map<string, string>} files
+ */
+export function unmarkedWaits(files) {
+  const found = [...files].flatMap(([file, text]) => {
+    const all = text.split("\n");
+    /** @param {number} line */
+    const inside = (line) => all.slice(0, line).findLast((above) => /^\s*(pub )?async fn \w+/.test(above));
+    return waits(text).map(({ line, call }) => ({
+      place: `${file}:${line}`,
+      call,
+      // At the end of the line, or alone above it, because the formatter moves a comment that follows a brace.
+      mark: (all[line - 1]?.match(/\/\/ (storage|others)$/) ?? all[line - 2]?.match(/^\s*\/\/ (storage|others)$/))?.[1],
+      within: inside(line)?.match(/fn (\w+)/)?.[1] ?? "",
+    }));
+  });
+  const own = new Set(
+    [...files.values()].flatMap((text) => [...text.matchAll(/async fn (\w+)/g)].map(([, name]) => name)),
+  );
+  /** @type {Set<string>} */
+  const others = new Set();
+  /** @param {string} call */
+  const kind = (call) => {
+    const mine = call.match(/^(?:(?:self|host)\.)?(\w+)$/)?.[1];
+    if (mine && own.has(mine)) return others.has(mine) ? "others" : "storage";
+    return ALONE.test(call) ? "storage" : "others";
+  };
+  for (let before = -1; before < others.size;) {
+    before = others.size;
+    for (const { call, within } of found) if (kind(call) === "others") others.add(within);
+  }
+  return found
+    .filter(({ call, mark }) => mark !== kind(call))
+    .map(({ place, call }) => `${place}: mark what waits for ${call} with // ${kind(call)} (SIM-2)`);
+}
+
 if (isMain(import.meta.url)) {
   const result = spawnSync("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], {
     cwd: root,
@@ -65,6 +131,7 @@ if (isMain(import.meta.url)) {
   if (result.status !== 0) throw new Error(result.stderr);
   const { packages } = /** @type {{ packages: Package[] }} */ (JSON.parse(result.stdout));
   report([
+    ...unmarkedWaits(new Map(WAITING.map((file) => [file, read(file)]))),
     ...dependencyProblems(packages),
     ...lines(git("ls-files", "crates/core/src"))
       .filter((file) => file.endsWith(".rs"))

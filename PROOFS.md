@@ -31,6 +31,22 @@ These were about the counter of Phase 0, and went with it. Their numbers aren't 
 
 [Quint](https://github.com/quint-co/quint) checks the model of the engine in [`spec/engine.qnt`](spec/engine.qnt). TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. This is about the model. [`engine.rs`](crates/cloudflare/tests/engine.rs) compares the code with it: it replays 300 random histories against the adapter's steps and the core, with every kind of step and crash. That is a test and not a proof.
 
+[`spec/overlap.qnt`](spec/overlap.qnt) is a second model, of one alert that handles several events at once (SIM-2). [What it covers](docs/engine.md#what-the-model-of-overlapping-events-shows) is listed there too. Nothing replays it against the code. What ties them together is that each point where the code waits is marked with what can run meanwhile, and [`architecture.mjs`](tools/architecture.mjs) checks the marks.
+
+To see whether this model finds real mistakes, `tools/model.mjs` takes away one repair at a time and expects a broken promise:
+
+| Bug | Found? |
+| --- | --- |
+| [#78](https://github.com/Karthik-beta/bellrope/pull/78): two runs send at once | Yes, as a repeated message |
+| #78: a message sent during an answer isn't in the history | Yes |
+| #78: the check each minute deletes an earlier alarm | Yes, as an alert that waits without an alarm |
+| [#73](https://github.com/Karthik-beta/bellrope/pull/73): an old last message about an open alert | Yes |
+| #73: a short failure uses up the last contact, and a late message leaves no time to answer | No. Both are about how long something takes, and the model has no clock |
+| [#72](https://github.com/Karthik-beta/bellrope/pull/72): a button that wakes an alert breaks it | No. It was about what an object knows of its own name after it was asleep, and no events overlapped |
+| [#74](https://github.com/Karthik-beta/bellrope/pull/74): nobody is connected, and a long history is expensive to read | No. The model doesn't say who is connected or what reading costs |
+
+`pager.rs`, `plan_file.rs`, `answers.test.ts` and `pager.test.ts` test the ones that it can't find.
+
 ## Only tested
 
 | What | How |
@@ -54,7 +70,8 @@ These were about the counter of Phase 0, and went with it. Their numbers aren't 
 ## Assumed
 
 - Cloudflare keeps what it says it has stored, and runs an alarm that is set. After an alarm fails, it tries [six more times](https://developers.cloudflare.com/durable-objects/api/alarms/) and then stops. Bellrope sets a new alarm itself, and a check each minute wakes an alert whose alarm stopped.
-- Two events for the same alert don't overlap. Cloudflare can start a second request while the first waits, and nothing here tests that.
+- No other event runs while an alert reads or changes its storage, and others can run while it waits for anything else. Cloudflare documents this, and the second model relies on it. It doesn't document `storage.sync()`. In [its source](https://github.com/cloudflare/workerd/blob/main/src/workerd/api/actor-state.c++), other events can run during that call, and the model assumes so.
+- A sender waits for the answer to a request before it sends the next one about the same key. If it doesn't, a request to resolve can arrive late and end the round that the sender has just started (FAIL-11).
 - Telegram delivers a message that it says it took. Bellrope can't see whether a phone showed it.
 - The clock doesn't matter to correctness. A wrong clock makes a timer early or late, and nothing else.
 
@@ -65,7 +82,7 @@ Verus and its solver Z3, `vstd` (its library has parts that are stated and not p
 ## Known gaps
 
 - **Contracts can be too weak.** Verus proves what a contract says, not what was meant. Contract changes are protected and shown in the pull request.
-- **The adapter isn't proven.** It is small and tested instead. The code that sets Cloudflare's single alarm is only tested in the local runtime, not by the model, the simulation or the planted bugs.
+- **The adapter isn't proven.** It is small and tested instead. The code that sets Cloudflare's single alarm is only tested in the local runtime, not by the simulation or the planted bugs. The second model has the alarm, but it isn't replayed against the code.
 - **`--no-cheating` misses some shortcuts,** such as axioms and foreign functions. [`proofs.mjs`](tools/proofs.mjs) looks for them in the text.
 - **cargo-mutants can't see inside `verus!`,** so it runs on a generated copy without the proof syntax.
 - **`rustfmt` doesn't format inside `verus!`.**

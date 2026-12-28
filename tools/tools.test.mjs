@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
+import { dependencyProblems, missingLints, outsideUses, unmarkedWaits } from "./architecture.mjs";
 import { CASES } from "../tests/gates/cases.mjs";
 import { CHECKS, SMALL, checksFor, checksIn, groupsOf, tail } from "./check.mjs";
 import { problem } from "./commits.mjs";
@@ -511,6 +511,35 @@ test("the core reaches nothing outside itself", () => {
   const bad = ["use std::time::Instant;", "extern crate std;", 'let key = env!("KEY");', "use worker::Date;"];
   for (const line of bad) assert.equal(outsideUses("lib.rs", line).length, 1, line);
   assert.deepEqual(outsideUses("lib.rs", "use alloc::vec::Vec; // not std::vec\nextern crate alloc;"), []);
+});
+
+test("every waiting point says whether other events can run meanwhile", () => {
+  const right = `
+async fn save(&self) {
+    self.storage.put("a", 1).await?; // storage
+    // others
+    self.storage.sync().await
+}
+async fn load(&self) {
+    if let Some(found) = self
+        .storage
+        .get::<Vec<u64>>("a")
+        .await? // storage
+    {}
+}
+async fn run<H: Host>(host: &H) {
+    host.load().await?; // storage
+    host.save().await?; // others
+    telegram::send(1).await; // others
+}`;
+  /** @param {string} from @param {string} to */
+  const problems = (from, to) => unmarkedWaits(new Map([["a.rs", right.replace(from, to)]])).join();
+  assert.equal(problems("", ""), "");
+  assert.match(problems("await?; // storage", "await?;"), /^a.rs:3: mark what waits for storage.put with .. storage/);
+  assert.match(problems("    // others\n", ""), /^a.rs:4: mark what waits for storage.sync with .. others/);
+  // `save` waits for others, so whoever calls it does too.
+  assert.match(problems("save().await?; // others", "save().await?; // storage"), /host.save with .. others/);
+  assert.match(problems("send(1)", "send(host.load().await?)"), /host.load with .. storage/, "one mark for two kinds");
 });
 
 /**

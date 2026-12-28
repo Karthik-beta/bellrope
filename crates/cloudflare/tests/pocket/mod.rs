@@ -164,7 +164,7 @@ impl Host for Pocket {
         Ok(())
     }
 
-    async fn contact(&self, place: Place) -> bool {
+    async fn contact(&self, place: Place) -> Option<bool> {
         self.messages.borrow_mut().push(place);
         if self.resolved_meanwhile.take() {
             if let Some((alert, _)) = self.saved.borrow_mut().as_mut() {
@@ -175,7 +175,7 @@ impl Host for Pocket {
         if taken {
             self.taken.borrow_mut().push(place);
         }
-        taken
+        Some(taken)
     }
 
     async fn show_answer(&self, most: u32) -> u32 {
