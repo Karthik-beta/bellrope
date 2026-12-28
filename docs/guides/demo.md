@@ -4,7 +4,7 @@ One command runs three made-up alerts on your computer and prints what happens. 
 
 ## Run it
 
-You need Linux, or a container tool that can open the folder `.devcontainer/`. Install [mise](https://mise.jdx.dev) and Git first, and get a copy of this repository. In its folder, run:
+You need Linux, or a container tool that can open the folder `.devcontainer/`. It has also run on Windows, where [the setup is less tried](install.md#what-you-need). Install [mise](https://mise.jdx.dev) and Git first, and get a copy of this repository. In its folder, run:
 
 ```sh
 mise run setup

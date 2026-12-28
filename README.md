@@ -15,6 +15,7 @@ The workshop is finished: pinned tools, automatic checks and proofs. The first v
 - [What is being built, and the plan](docs/prd.md)
 - [Where the project is going](ROADMAP.md)
 - [What is proven, tested and trusted](PROOFS.md)
+- [How to install it, for a test](docs/guides/install.md)
 - [How the parts fit together](ARCHITECTURE.md)
 - [How to contribute](CONTRIBUTING.md)
 - [How to report a security problem](SECURITY.md)
