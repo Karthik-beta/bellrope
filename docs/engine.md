@@ -29,7 +29,7 @@ A refused request saves nothing (SEND-5):
 | 404 | There is no alert with this key, or the address is wrong |
 | 413 | The text is too long |
 | 429 | This sender started too many alerts. The `Retry-After` header says how many seconds to wait |
-| 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
+| 500 | The alert can't be read or saved, the plan or the list of senders is wrong, or nobody in the plan is connected. Nothing was accepted |
 
 With a plan of up to 8 steps, repeats included, a sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A longer plan stores more for each alert, so it allows fewer: with the longest, 120 steps, it is 3 at once and 78 a day. A request that joins an open alert counts too. Reading and resolving don't. That uses about a fifth of the free plan's stored rows with [the plan that was measured](#what-1000-alerts-cost). By estimate, one sender stays below the whole of them with every plan. Several busy senders together can still use them up. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
 
@@ -38,7 +38,7 @@ With a plan of up to 8 steps, repeats included, a sender can start 25 alerts at 
 Each step sends one Telegram message to one person: the alert's text, its key, and buttons to acknowledge or resolve it (TEL-1).
 
 - **Connecting comes first.** Only the owner can make a code for a name in the plan: `POST /invite`, with `Authorization: Bearer OWNER_SECRET` and the name as the body. The person sends the code to the bot within 15 minutes, and gets a test message (TEL-6). A wrong code gets no reply.
-- **Someone who hasn't connected counts as a refusal.** The next person is contacted at once, and the log says which step it was, without the name.
+- **Someone who hasn't connected counts as a refusal.** The next person is contacted at once, and the log says which step it was, without the name. If nobody in the plan is connected, a new alert isn't accepted, so that its sender finds another way.
 - **A refused message is tried again while its step waits** (ENG-6): 30 seconds, 2 minutes, 8 minutes and so on after the step started, and once more when its time is over. The history shows the first refusal and the success, and the log shows every try.
 - **A message that goes out late still leaves time to answer.** If it is late by more than a minute, or by half the step's wait, the wait starts again. So an outage doesn't use up a step.
 - **A button counts only for people in the plan, and only in its own round** (TEL-2, TEL-3). Anyone else reads that nothing changed.

@@ -44,7 +44,7 @@ curl --silent --show-error --fail \
 | `resolved` | The sender or a person said that the problem is over |
 | `unanswered` | The plan ran out. Everyone in it gets one last message, so find another way |
 
-`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (Telegram took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again. An alert is deleted 30 days after it ended.
+`history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (Telegram took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again. Only the latest 400 lines are shown, which is more than one round can have. An alert is deleted 30 days after it ended.
 
 ## Resolve
 
@@ -68,4 +68,4 @@ The answer has `"status":"resolved"`. An alert that already ended as `unanswered
 | 405 | The address doesn't take this kind of request | Use the commands above |
 | 413 | The text is too long | Shorten it. Nothing was saved |
 | 429 | You started too many alerts: 25 at once, then one every 144 seconds, or fewer if the plan has more than 8 steps | Wait as many seconds as the header `Retry-After` says, then send it again |
-| 500 | The alert can't be read or saved | It wasn't accepted. Send it again, and find another way if that fails too |
+| 500 | The alert can't be read or saved, or nobody in the plan is connected. The answer says which | It wasn't accepted. Send it again, and find another way if that fails too |

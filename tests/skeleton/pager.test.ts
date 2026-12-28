@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { planVariable } from "../../tools/worker.mjs";
-import { address, bot, clean, connect, hook, kill, output, recent, senders, start } from "./runtime.ts";
+import { address, bot, clean, connect, hook, kill, output, printed, recent, senders, start } from "./runtime.ts";
 import { pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; step: number; history: { what: string; step: number; at_ms: number }[] };
@@ -91,7 +91,7 @@ test("an alarm that is repeated after a failure does nothing twice", async () =>
   // For this key, the run that ends the first step fails once, just after it saved the alert.
   await call("POST", "repeat-1");
   const state = await until("repeat-1", ended);
-  assert.match(output(), /"alert_id":"repeat-1","event":"pager","step":"alarm failed","error":".*after saving/);
+  await printed(/"alert_id":"repeat-1","event":"pager","step":"alarm failed","error":".*after saving/);
   assert.deepEqual(events(state), ["opened 0", "taken 0", "timed out 0", "taken 1", "timed out 1"]);
   for (let tries = 0; tries < 20 && sent("repeat-1").length < 4; tries += 1) await sleep(250);
   assert.deepEqual(chats("repeat-1"), [alex, sam, alex, sam]);
@@ -118,6 +118,18 @@ test("a resolved alert contacts nobody else, and its key can start again", async
   assert.deepEqual(chats("over"), [alex]);
   assert.equal((await call("POST", "over"))[1].round, first.round + 1);
   await call("POST", "over/resolve");
+});
+
+test("only the latest history is shown, in order", async () => {
+  // Two lines for each start, and here twenty are shown.
+  for (let starts = 0; starts < 11; starts += 1) {
+    await call("POST", "often");
+    await call("POST", "often/resolve");
+  }
+  const [, { history }] = await call("GET", "often");
+  assert.equal(history.length, 20);
+  assert.equal(history.at(-1)?.what, "resolved");
+  assert.ok(history.every(({ at_ms }, index) => at_ms >= (history[index - 1]?.at_ms ?? 1)));
 });
 
 test("an alert that ended is deleted, and its old round never comes back", async () => {
@@ -154,7 +166,7 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   }
   assert.deepEqual(waiting(), []);
   assert.deepEqual([...new Set(chats("lost-0"))], [alex, sam]);
-  assert.match(output(), /"alert_id":"damaged-1","event":"check","step":"not woken"/);
+  await printed(/"alert_id":"damaged-1","event":"check","step":"not woken"/);
 });
 
 test("a wrong secret, a wrong key and an unknown alert are refused", async () => {
@@ -187,7 +199,7 @@ test("a bad plan refuses new alerts with the line, and an open alert goes on wit
   assert.equal(reply.status, 500);
   assert.match(await reply.text(), /the plan is wrong, so nothing was accepted: line 2: a name has .*; line 3: /);
   assert.equal((await call("GET", "new"))[0], 404);
-  assert.match(output(), /"alert_id":"new","event":"pager","step":"bad plan","error":"line 2: /);
+  await printed(/"alert_id":"new","event":"pager","step":"bad plan","error":"line 2: /);
   assert.deepEqual(events(await until("kept", ended)), [
     "opened 0",
     "taken 0",

@@ -18,6 +18,10 @@ use worker::{
     RequestInit, Response, Result, State, Storage, Stub,
 };
 
+/// The most lines of history in one answer. The longest plan writes fewer in one round. Without a limit, a key that is
+/// used all day would cost more to read each time.
+const MOST_LINES: usize = if cfg!(feature = "test-faults") { 20 } else { 400 };
+
 /// The alert's key and what to do, from `/pager/KEY`, `/pager/KEY/resolve` or `/pager/KEY/wake`.
 pub fn route(path: &str) -> Option<(&str, &str)> {
     let rest = path.strip_prefix("/pager/")?;
@@ -89,6 +93,10 @@ impl Pager {
                         return Response::error(format!("the plan is wrong, so nothing was accepted: {error}"), 500);
                     }
                 };
+                if host.reaches_nobody().await? {
+                    host.log("nobody is connected", "");
+                    return Response::error("nobody in the plan is connected, so nothing was accepted", 500);
+                }
                 let now_ms = host.now_ms();
                 handle(&host, plan.as_ref(), Event::Received { now_ms }).await?;
             }
@@ -207,14 +215,26 @@ impl CloudflareHost<'_> {
         Saved::read(&numbers).map(Some).ok_or_else(damaged)
     }
 
-    /// The alert and its history, as the sender sees them (SEND-3).
+    /// Whether this request would start an alert that no one can get. If the list of people can't be read, the alert is
+    /// accepted, because it is read again for each message.
+    async fn reaches_nobody(&self) -> Result<bool> {
+        let Some((_, names)) = &self.opening else {
+            return Ok(false);
+        };
+        if matches!(self.load().await?, Some((alert, _)) if alert.status == Status::Open) {
+            return Ok(false);
+        }
+        Ok(self.chats(names).await.is_ok_and(BTreeMap::is_empty))
+    }
+
+    /// The alert and its latest history, as the sender sees them (SEND-3).
     async fn describe(&self) -> Result<Response> {
         let Some(Saved { alert, .. }) = self.saved().await? else {
             return Response::error("not found", 404);
         };
         let found = self
             .storage
-            .list_with_options(ListOptions::new().prefix("line:"))
+            .list_with_options(ListOptions::new().prefix("line:").reverse(true).limit(MOST_LINES))
             .await?;
         let mut history = Vec::new();
         for value in found.values() {
@@ -223,6 +243,7 @@ impl CloudflareHost<'_> {
             let line = numbers.and_then(|numbers| Line::read(&numbers));
             history.push(line.map_or_else(|| "null".into(), |line| line.json()));
         }
+        history.reverse();
         let status = status_name(alert.status);
         let Place { round, step } = alert.place;
         let history = history.join(",");

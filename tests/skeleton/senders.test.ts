@@ -1,14 +1,16 @@
 // What a sender may do, in Cloudflare's own runtime on this machine (SEND-4 to SEND-6).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { address, clean, kill, output, senders, start } from "./runtime.ts";
+import { address, bot, clean, connect, hook, kill, output, printed, senders, start } from "./runtime.ts";
+import { pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; text: string };
 
 const [old, replacement, other, busy] = senders.map(({ secret }) => secret) as [string, string, string, string];
 const text = 'The made-up disk "D:\\" is full \u{1f514}\n';
-// Nothing takes the messages, and the plan is long enough to stay open.
-const vars = ["TELEGRAM_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
+const telegram = await pretendTelegram(bot.token);
+// Long enough to stay open.
+const vars = [`TELEGRAM_URL:${telegram.url}`, "PLAN:step alex 10m"];
 
 const send = (method: string, path: string, secret: string, body: BodyInit | null = null): Promise<Response> =>
   fetch(`${address()}/pager/${path}`, {
@@ -28,8 +30,24 @@ const works = async (secret: string): Promise<number> => (await send("GET", "dis
 /** A body that is too long, and doesn't say so in a header. */
 const streamed = (): ReadableStream => new Blob(["a".repeat(50_000)]).stream().pipeThrough(new TransformStream());
 
-before(() => start(vars));
-after(clean);
+before(async () => {
+  await start(vars);
+  await hook(telegram);
+});
+after(async () => {
+  await clean();
+  telegram.close();
+});
+
+// The first test, because the others need alex.
+test("an alert that nobody can get isn't accepted", async () => {
+  const reply = await send("POST", "nobody", other, text);
+  assert.equal(reply.status, 500);
+  assert.match(await reply.text(), /nobody in the plan is connected, so nothing was accepted/);
+  assert.equal((await send("GET", "nobody", other)).status, 404);
+  await connect(telegram, "alex", 101);
+  assert.equal((await send("POST", "nobody", other, text)).status, 200);
+});
 
 test("the text is saved with the alert, joining keeps the first one, and a new round takes the new one", async () => {
   const first = await state(await send("POST", "disk", other, text));
@@ -96,7 +114,7 @@ test("a secret is replaced without stopping the other sender, and a malformed li
   await kill();
   await start(vars, `steady ${replacement}\nsender-0 ${other} ${old}`);
   assert.deepEqual([await works(old), await works(replacement), await works(other)], [500, 500, 500]);
-  assert.match(output(), /"event":"senders","step":"refused","error":"SENDERS: line 2 isn't a name and a secret"/);
+  await printed(/"event":"senders","step":"refused","error":"SENDERS: line 2 isn't a name and a secret"/);
 });
 
 test("no log holds a secret or a text", () => {

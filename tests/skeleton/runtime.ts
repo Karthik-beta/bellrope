@@ -25,6 +25,11 @@ let runtime: ChildProcess | undefined;
 
 /** Everything that the runtime printed, across restarts. */
 export const output = (): string => log;
+/** Waits for a line of the log, because the runtime prints it a moment after what it tells. */
+export async function printed(line: RegExp): Promise<void> {
+  for (let tries = 0; tries < 40 && !line.test(log); tries += 1) await sleep(250);
+  if (!line.test(log)) throw new Error(`the log has no ${String(line)}:\n${recent()}`);
+}
 /** The latest lines without the requests, which would push everything else out of CI's short log. */
 export const recent = (): string =>
   log
