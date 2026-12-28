@@ -5,6 +5,7 @@
 use crate::engine_object::post_text;
 use crate::log;
 use crate::plan_file::good_name;
+use crate::saved::read_json;
 use crate::senders::is_owner;
 use crate::telegram::{
     connect, connected, from_telegram, invite, read_update, reply, Book, Button, Call, Outcome, Update,
@@ -21,13 +22,12 @@ use worker::{
 /// No answer within this time counts as a refusal (TEL-4).
 const TIMEOUT_MS: u32 = 10_000;
 
-/// Reads something that is stored as JSON. The error says only what it was, because JSON's own errors repeat its content.
+/// Reads something that is stored as JSON.
 pub async fn stored<T: DeserializeOwned>(storage: &Storage, name: &str) -> Result<Option<T>> {
     let Some(text) = storage.get::<String>(name).await? else {
         return Ok(None);
     };
-    let unreadable = |_| Error::RustError(format!("the saved {name} can't be read"));
-    serde_json::from_str(&text).map(Some).map_err(unreadable)
+    read_json(name, &text).map(Some).map_err(Error::RustError)
 }
 
 /// Sends something to Telegram, and returns the answer if it was a good one. Any other is logged.

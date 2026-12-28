@@ -4,7 +4,10 @@ use crate::log;
 use crate::open_alerts;
 use crate::pager::{alarm_at, busy, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS};
 use crate::plan_file::{self, name_at, PlanFile};
-use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, version, Line, Saved};
+use crate::saved::{
+    message_key, message_prefix, read_message, read_timer_key, status_name, timer_key, version, write_message, Line,
+    Saved,
+};
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use crate::telegram_object::{self, stored, tell};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
@@ -359,7 +362,7 @@ impl CloudflareHost<'_> {
             self.log("not sent", "the answer isn't clear");
             return Ok(Some(false));
         };
-        let message = [chat, message_id, place.step.into()];
+        let message = write_message(chat, message_id, place.step);
         // storage
         if self.storage.put(&message_key(place), message).await.is_err() {
             // It was sent, and trying again would send it twice. It only won't show who answered.
@@ -417,16 +420,12 @@ impl CloudflareHost<'_> {
         let mut messages = Vec::new();
         for value in found.values() {
             let numbers: Vec<_> = Array::from(&value?).iter().filter_map(|value| number(&value)).collect();
-            if let [chat, message_id, step] = numbers[..] {
+            if let Some((chat, message_id, step)) = read_message(&numbers) {
                 let place = Place {
                     round,
                     step: u32::try_from(step).unwrap_or_default(),
                 };
-                messages.push((
-                    chat.cast_signed(),
-                    message_id.cast_signed(),
-                    self.button(place, next.answer)?,
-                ));
+                messages.push((chat, message_id, self.button(place, next.answer)?));
             }
         }
         // Before they are sent, so that a second answer that comes meanwhile starts from the first message again.

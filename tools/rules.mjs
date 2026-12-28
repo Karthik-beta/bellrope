@@ -77,6 +77,27 @@ export function unexplained(files, text) {
     .map((folder) => `ARCHITECTURE.md: add a one-line purpose for ${folder}`);
 }
 
+/** The ways the adapter names what it stores. A name that reaches storage another way isn't seen. */
+const STORED = [
+  /(?:storage\s*\.\s*(?:get|put|put_raw)(?:::<[^"]*?>)?|\bkeep)\(\s*"([a-z_]+:?)"/g,
+  /\bstored(?:::<[^"]*?>)?\(&[\w.]+, "([a-z_]+)"/g,
+  /\("([a-z_]+)"\.to_owned\(\), /g,
+  /format!\("([a-z_]+:)(?!\/)/g,
+];
+
+/** Stored names that no comment of the fixed examples mentions between backticks (ENG-11).
+ * @param {string[]} sources
+ * @param {string} examples */
+export function withoutExample(sources, examples) {
+  const names = new Set(
+    sources.flatMap((text) => STORED.flatMap((way) => [...text.matchAll(way)].map(([, name = ""]) => name))),
+  );
+  const comments = examples.split("\n").filter((line) => line.startsWith("///"));
+  return [...names]
+    .filter((name) => !comments.some((line) => line.includes(`\`${name}\``)))
+    .map((name) => `crates/cloudflare/tests/saved.rs: stored name ${name} has no example`);
+}
+
 if (isMain(import.meta.url)) {
   const files = lines(git("ls-files"));
   report([
@@ -87,5 +108,9 @@ if (isMain(import.meta.url)) {
     ...files.filter((file) => /(^|\/)Dockerfile$/.test(file)).flatMap((file) => looseImages(file, read(file))),
     ...strayLocks(changedFiles()),
     ...unexplained(files, read("ARCHITECTURE.md")),
+    ...withoutExample(
+      files.filter((file) => /^crates\/cloudflare\/src\/[^/]+\.rs$/.test(file)).map((file) => read(file)),
+      read("crates/cloudflare/tests/saved.rs"),
+    ),
   ]);
 }

@@ -31,7 +31,7 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 Still open:
 
 - **The heartbeat (KEEP-7) has only been tested with a pretend service.** It is optional, and the sender still has to check until someone answers. [The list of failures](failures.md) says what stays unseen.
-- **Partly shown:** ENG-9 is tested with one damaged alert among a hundred, but the simulation runs one alert at a time. ENG-11 has fixed examples of the alert, its history, its timers, its buttons, the list of open alerts and the list of people. The other saved values are plain texts and lists, and have none.
+- **Partly shown:** ENG-9 is tested with one damaged alert among a hundred, but the simulation runs one alert at a time. ENG-11 has fixed examples of every saved value but the alert's key and text, which are plain strings that the runtime tests write and read. After going back to a version from before the list of open alerts had versions, the list reads a newer entry as late, so its alert is woken early.
 - **People:** there is no command that removes a person, or that says who is connected.
 
 ## Accepted exceptions

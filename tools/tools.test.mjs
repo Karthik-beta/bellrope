@@ -43,7 +43,7 @@ import { failuresIn, failuresOf, overlapsWith, placeIn, relevant, summary, whyNo
 import { secretsIn } from "./secrets.mjs";
 import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken, setHeartbeat } from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
-import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
+import { looseImages, loosePackages, looseVersions, strayLocks, unexplained, withoutExample } from "./rules.mjs";
 
 const ALWAYS = new Set(["rules", "commits", "self-tests", "spelling", "documents", "honesty", "secrets"]);
 /** @param {string[]} changed */
@@ -1246,3 +1246,12 @@ test("a person gets a link with a code, and a refusal says why", () =>
       await assert.rejects(inviteLink(file, "http://127.0.0.1:1", "alex", api), /127\.0\.0\.1:1 gave no answer/);
     });
   }));
+
+test("a stored name needs an example", () => {
+  const source = `storage.put("count", 1); keep("text", text); stored(&self.storage, "told");
+    format!("line:{line}"); format!("https://object{path}"); env.var("PLAN")`;
+  const examples = "/// Stored as `count`, `text` and `line:`.";
+  assert.deepEqual(withoutExample([source], examples), [
+    "crates/cloudflare/tests/saved.rs: stored name told has no example",
+  ]);
+});
