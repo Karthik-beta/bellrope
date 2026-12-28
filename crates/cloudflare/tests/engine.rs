@@ -1,4 +1,4 @@
-//! Replays random histories of the Quint model in `spec/engine.qnt` against the journey and the core (KEEP-1).
+//! Replays random histories of the Quint model in `spec/engine.qnt` against the adapter's steps and the core (KEEP-1, PRF-7).
 
 mod pocket;
 

@@ -16,7 +16,7 @@ const GATED =
   /^(crates|spec|tests|fuzz)\/|^(Cargo\.|package\.json|pnpm-|budgets\.json|deny\.toml|rustfmt|tsconfig|knip|\.ox|_typos)/;
 const MODEL = /^spec\/|^(package\.json|pnpm-)/;
 const JOURNEY =
-  /^(crates|\.claude\/skills|tests\/(skeleton|agents))\/|^(package\.json|mise\.toml|Cargo\.|docs\/guides\/skeleton\.md)/;
+  /^(crates|\.claude\/skills|tests\/(skeleton|agents))\/|^(package\.json|mise\.toml|Cargo\.|docs\/guides\/alerts\.md)/;
 const SCRIPTS = /\.(ts|mjs)$|^(package\.json|pnpm-|tsconfig|knip|\.ox)/;
 /** Set BELLROPE_TYPES=official to check types with the official TypeScript compiler instead (TS-4). */
 const TYPES = process.env.BELLROPE_TYPES === "official" ? "tsc" : "tsrs";

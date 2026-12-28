@@ -36,7 +36,7 @@ export function planVariable(file) {
 
 /** @type {Record<string, () => [string, string[]]>} */
 const COMMANDS = {
-  // The faults make one timer fail after saving. Only the local journey sets this.
+  // The faults make alerts with certain keys fail. Only the tests in the local runtime set this.
   build: () => ["worker-build", ["--release", ...(process.env.BELLROPE_FAULTS ? ["--features", "test-faults"] : [])]],
   deploy: () => [process.execPath, [wrangler, "deploy", "--var", planVariable(join(folder, "plan.txt"))]],
   rollback: () => [process.execPath, [wrangler, "rollback", "--message", "Rolled back by hand"]],

@@ -98,15 +98,9 @@ async function places(
 const limit = { timeout: 200_000 };
 
 test("Rust: from a call in the Worker to the core, and back to its uses", limit, async () => {
-  const [definition] = await places(
-    "rust",
-    "crates/cloudflare/src/journey.rs",
-    "= decide",
-    "textDocument/definition",
-    1,
-  );
-  assert.match(definition?.uri ?? "nothing found", /crates\/core\/src\/lib\.rs$/);
-  const uses = await places("rust", "crates/core/src/lib.rs", "pub const COUNT_LIMIT", "textDocument/references", 2);
+  const [definition] = await places("rust", "crates/cloudflare/src/pager.rs", "= decide", "textDocument/definition", 1);
+  assert.match(definition?.uri ?? "nothing found", /crates\/core\/src\/engine\.rs$/);
+  const uses = await places("rust", "crates/core/src/engine.rs", "pub struct Place", "textDocument/references", 2);
   assert.ok(uses.length >= 2, `${uses.length} uses found`);
 });
 

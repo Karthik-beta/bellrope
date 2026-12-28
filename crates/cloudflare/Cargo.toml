@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Makes a timer fail once after saving, so that Cloudflare repeats it. Used by the local journey only.
+# Makes alerts with certain keys fail, such as `repeat-` once after saving. Used in the local runtime only.
 test-faults = []
 
 [dependencies]

@@ -1,4 +1,4 @@
-// Plants small bugs in the core and the journey, and expects a test to catch each one (TST-2).
+// Plants small bugs in the core and the adapter, and expects a test to catch each one (TST-2).
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,7 +39,7 @@ if (isMain(import.meta.url)) {
   }
   for (const source of sources) writeFileSync(join(copy, source), withoutProofs(read(source)));
   // Only tests that need no other tool: the proofs and the model have checks of their own.
-  for (const test of ["model", "engine"]) rmSync(join(copy, `crates/cloudflare/tests/${test}.rs`));
+  rmSync(join(copy, "crates/cloudflare/tests/engine.rs"));
   const cargo = (/** @type {string[]} */ ...args) =>
     spawnSync("cargo", ["mutants", ...args, ...choice], {
       cwd: copy,
@@ -48,8 +48,6 @@ if (isMain(import.meta.url)) {
     });
   const choice = [
     ...sources.flatMap((source) => ["--file", source]),
-    "--file",
-    "crates/cloudflare/src/journey.rs",
     "--file",
     "crates/cloudflare/src/log.rs",
     "--file",

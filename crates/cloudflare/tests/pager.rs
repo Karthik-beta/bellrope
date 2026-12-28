@@ -499,6 +499,25 @@ fn after_a_failed_run_a_timer_that_is_due_sooner_still_fires_in_time() {
     assert_eq!(now(retry_at(&host)), 10 + RETRY_MS, "nothing is due sooner");
 }
 
+/// FAIL-8: storage refuses every change for a while.
+#[test]
+fn an_alert_that_keeps_failing_is_tried_again_until_it_works() {
+    let host = Pocket::default();
+    receive(&host, &plan(&[10, RETRY_MS], None)).unwrap();
+    run(&host, 5);
+    host.now_ms.set(10);
+    host.changes_left.set(Some(0));
+    for tries in 1..=8 {
+        assert_eq!(now(wake(&host)), Err(Crash));
+        assert_eq!(now(retry_at(&host)), 10 + tries * RETRY_MS);
+        host.now_ms.set(10 + tries * RETRY_MS);
+    }
+    assert_eq!((steps(&host), status(&host)), (vec![0], Some(Status::Open)));
+    host.changes_left.set(None);
+    now(wake(&host)).unwrap();
+    assert_eq!(steps(&host), [0, 1]);
+}
+
 #[test]
 fn an_alarm_is_never_set_to_the_time_that_is_running() {
     let now_ms = 100_000;

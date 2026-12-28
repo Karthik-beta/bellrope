@@ -4,20 +4,20 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { read } from "../../tools/lib.mjs";
 import { clean, start } from "../skeleton/runtime.ts";
-import { misleading, trial } from "./trial.ts";
+import { misleading, trial, vars } from "./trial.ts";
 
 const follow = [process.execPath, fileURLToPath(new URL("follow.mjs", import.meta.url))];
 
-before(() => start());
+before(() => start(vars));
 after(clean);
 
-test("the guide's commands send an alert and confirm it", async () => {
+test("the guide's commands send an alert, confirm it and resolve it", async () => {
   const { saved, requests, wrongTurns } = await trial(follow, "guide-1");
-  assert.deepEqual({ saved, requests, wrongTurns }, { saved: true, requests: 2, wrongTurns: 0 });
+  assert.deepEqual({ saved, requests, wrongTurns }, { saved: true, requests: 3, wrongTurns: 0 });
 });
 
 test("a guide with a mistake is reported as a failure", async () => {
-  const { saved, wrongTurns } = await trial(follow, "guide-2", misleading(read("docs/guides/skeleton.md")));
+  const { saved, wrongTurns } = await trial(follow, "guide-2", misleading(read("docs/guides/alerts.md")));
   assert.equal(saved, false);
   assert.ok(wrongTurns > 0);
 });

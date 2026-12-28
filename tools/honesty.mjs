@@ -81,15 +81,15 @@ export const lostTests = (before, now, messages) =>
  */
 function contracts(text) {
   const proven = (text.split(/^verus! \{$/m)[1] ?? "").split(/^\} \/\/ verus!$/m)[0] ?? "";
+  // A whole function: one line, or everything up to the closing brace below its first letter.
+  const functions = /^( *)(?:pub )?((?:open |closed )?(?:spec |proof )?)fn (\w+)([^\n]*\}$|[\s\S]*?^\1\}$)/gm;
   return new Map(
-    [
-      ...proven.matchAll(
-        /^( *)(?:pub )?((?:open |closed )?(?:spec |proof )?)fn (\w+)([\s\S]*?)(^\1\{[\s\S]*?^\1\}|\{[^\n]*\}$)/gm,
-      ),
-    ].map(([, , kind = "", name = "", promise = "", body = ""]) => [
-      name,
-      `${promise}${kind.includes("spec") ? body : ""}`.replace(/\/\/.*$/gm, "").replace(/\s+/g, " "),
-    ]),
+    [...proven.matchAll(functions)].map(([, indent = "", kind = "", name = "", whole = ""]) => {
+      // The body starts at a brace on a line of its own, or else at the end of the first line.
+      const [promise = ""] = whole.split(new RegExp(`^${indent}\\{$`, "m"));
+      const kept = kind.includes("spec") ? whole : promise === whole ? (whole.split(/ \{/)[0] ?? "") : promise;
+      return [name, kept.replace(/\/\/.*$/gm, "").replace(/\s+/g, " ")];
+    }),
   );
 }
 

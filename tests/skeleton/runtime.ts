@@ -1,4 +1,4 @@
-// Runs the skeleton in Cloudflare's own runtime on this machine.
+// Runs the Worker in Cloudflare's own runtime on this machine.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +9,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { folder, wrangler } from "../../tools/worker.mjs";
 import type { PretendTelegram } from "./telegram.ts";
 
-export const secret = randomBytes(24).toString("hex");
 /** Every sender's name and secret, as one text for the Worker. The first name has two secrets. */
 export const senders = ["steady", "steady", ...Array.from({ length: 20 }, (_, at) => `sender-${at}`)].map((name) => ({
   name,
@@ -55,7 +54,7 @@ export async function start(vars: string[] = [], known = list()): Promise<void> 
   const secrets = join(store, "secrets.env");
   writeFileSync(
     secrets,
-    `ALERT_SECRET=${secret}\nSENDERS="${known}"\nOWNER_SECRET=${owner}\nTELEGRAM_TOKEN=${bot.token}\nTELEGRAM_SECRET=${bot.secret}\n`,
+    `SENDERS="${known}"\nOWNER_SECRET=${owner}\nTELEGRAM_TOKEN=${bot.token}\nTELEGRAM_SECRET=${bot.secret}\n`,
   );
   const args = [
     "dev",
@@ -82,7 +81,7 @@ export async function start(vars: string[] = [], known = list()): Promise<void> 
     try {
       await fetch(url);
       // Its log line comes a moment later. Wait for it, so that nobody counts it as their own request.
-      for (let waits = 0; waits < 20 && !/GET \/ 401/.test(log.slice(already)); waits += 1) await sleep(100);
+      for (let waits = 0; waits < 20 && !/GET \/ 404/.test(log.slice(already)); waits += 1) await sleep(100);
       return;
     } catch {
       await sleep(500);

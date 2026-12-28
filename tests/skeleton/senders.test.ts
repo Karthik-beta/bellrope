@@ -1,7 +1,7 @@
 // What a sender may do, in Cloudflare's own runtime on this machine (SEND-4 to SEND-6).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { address, clean, kill, output, secret as exampleSecret, senders, start } from "./runtime.ts";
+import { address, clean, kill, output, senders, start } from "./runtime.ts";
 
 type State = { status: string; round: number; text: string };
 
@@ -46,7 +46,8 @@ test("the text is saved with the alert, joining keeps the first one, and a new r
 test("a refused request says why and saves nothing", async () => {
   const cases: [string, string, BodyInit | null, number, RegExp][] = [
     ["secretless", "wrong", text, 401, /secret/],
-    ["example", exampleSecret, text, 401, /secret/],
+    ["no-secret", "", text, 401, /secret/],
+    ["same-length", "0".repeat(other.length), text, 401, /secret/],
     ["not_allowed", other, text, 400, /key/],
     ["", other, text, 400, /key/],
     ["missing", other, null, 400, /short text/],
