@@ -279,6 +279,16 @@ export const CASES = [
     expect: /FAIL.*histories_match_the_engine_model/,
   },
   {
+    rule: "SIM-7 other people are contacted and nobody says so",
+    check: "behaviour",
+    file: "crates/cloudflare/src/plan_file.rs",
+    find: "names.get(at).map(String::as_str)",
+    put: "names.iter().rev().nth(at).map(String::as_str)",
+    // A few seeds are enough to see it, and the examples have to be quick.
+    env: { PR_BODY: "", BELLROPE_COMPARE_SEEDS: "40" },
+    expect: /who is contacted: \d+/,
+  },
+  {
     rule: "ARC-1 clock in the core",
     check: "architecture",
     file: CORE,

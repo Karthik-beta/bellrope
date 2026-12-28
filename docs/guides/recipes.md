@@ -48,6 +48,20 @@ This is about each `.await` in `crates/cloudflare/src/pager.rs`, `alert.rs` and 
 
 **Done when** both checks pass.
 
+## Change behaviour on purpose
+
+CI runs the same 10,000 seeds of the simulator on the base and on your change (SIM-7). If someone else is contacted, or an alert ends in another way, the check fails. Other times and other numbers of rows are only reported. It compares simulated histories, so "0 changed" proves nothing about what no seed reaches.
+
+1. Read the smallest example in the summary of the run. See both sides of it with `mise exec -- node tools/behaviour.mjs --seed N`.
+2. Half of the seeds have no faults. A change that shows only with faults can come from one more write or wait, because that is a new place where something can fail. It is still a change. If you didn't mean it, correct the code.
+3. If you did, add a line to the pull request's text that names the requirement which asks for it, such as `Behaviour changed: ENG-4`. Then push a commit, because running the job again keeps the old text.
+
+"Not comparable" means that nothing was compared: for example the base can't run this change's simulator. It fails too, until the text has the line. Write `Behaviour changed: none` if you expect no change.
+
+Both sides use the simulator of your change, so that a seed means the same on both. A change to how the simulator imitates the Worker's own files is therefore not seen.
+
+**Done when** the check `behaviour` passes.
+
 ## Change what is stored
 
 Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).
