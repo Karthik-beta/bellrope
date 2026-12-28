@@ -46,11 +46,13 @@ pub struct Pager {
 }
 
 impl Pager {
-    fn host(&self) -> CloudflareHost<'_> {
+    /// `key` comes from the request or from storage, and not from the object. An object that a button wakes by its ID
+    /// doesn't know its name, and nothing tells it later.
+    fn host(&self, key: String) -> CloudflareHost<'_> {
         CloudflareHost {
             storage: self.state.storage(),
             env: &self.env,
-            key: self.state.id().name().unwrap_or_default(),
+            key,
             object_id: self.state.id().to_string(),
             opening: None,
             who: "the sender".into(),
@@ -67,10 +69,10 @@ impl Pager {
                 None => Response::error("not found", 404),
             };
         }
-        let Some((_, wish)) = route(&path) else {
+        let Some((key, wish)) = route(&path) else {
             return Response::error("not found", 404);
         };
-        let mut host = self.host();
+        let mut host = self.host(key.to_owned());
         match (request.method(), wish) {
             (Method::Get, "") => return host.describe().await,
             (Method::Post, "") => {
@@ -123,17 +125,21 @@ impl DurableObject for Pager {
 
     /// Every failure is logged and answered, so that the sender knows the alert wasn't accepted.
     async fn fetch(&self, request: Request) -> Result<Response> {
+        let path = request.path();
         match self.answer(request).await {
             Ok(response) => Ok(response),
             Err(error) => {
-                self.host().log("request failed", &error.to_string());
+                let key = route(&path).map_or("", |(key, _)| key);
+                self.host(key.to_owned()).log("request failed", &error.to_string());
                 Response::error("this alert can't be read or saved, so nothing was accepted", 500)
             }
         }
     }
 
     async fn alarm(&self) -> Result<Response> {
-        let host = self.host();
+        // Without a saved key there is no saved alert either. The name then only helps to read the log.
+        let saved = self.state.storage().get("key").await.ok().flatten();
+        let host = self.host(saved.or_else(|| self.state.id().name()).unwrap_or_default());
         // Cloudflare gives up on an alarm that fails six times, so this never leaves it to Cloudflare.
         let next = match wake(&host).await {
             Ok(next) => next,

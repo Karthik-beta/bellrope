@@ -130,6 +130,25 @@ test("two people get the alert, a stranger can't answer, and every message shows
   ]);
 });
 
+test("a button works when it is the first thing that wakes an alert", async (t) => {
+  t.after(() => restart(usual));
+  await restart(plan("step alex 10m"));
+  await call("POST", "asleep");
+  const sent = await message("asleep", alex);
+  await until("the saved message", async () =>
+    events(await call("GET", "asleep")).includes("taken 0") ? true : undefined,
+  );
+  // Nothing is in memory after this, as when nobody answers for a few minutes.
+  await restart(plan("step alex 10m"));
+  assert.deepEqual(await telegram.press(sent, "Acknowledge"), [200, "You acknowledged this alert."]);
+  await shows(sent, "Alert asleep: acknowledged by alex");
+  // The same key again must still reach someone whose answer counts.
+  await call("POST", "asleep");
+  const again = await until("the next message", () => about("asleep", alex).find((other) => other !== sent));
+  assert.deepEqual(await telegram.press(again, "Resolve"), [200, "You resolved this alert."]);
+  await shows(again, "Alert asleep: resolved by alex");
+});
+
 test("a button from an earlier round changes nothing, and neither does one that Bellrope didn't make", async () => {
   await call("POST", "again");
   const sent = await message("again", alex);

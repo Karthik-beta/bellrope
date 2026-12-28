@@ -103,8 +103,7 @@ async fn give_to_alert(env: &Env, button: &Button, body: &str) -> Result<Option<
     let Ok(id) = alerts.id_from_string(&button.object_id()) else {
         return Ok(None);
     };
-    // An object that is reached by its ID doesn't know its name, and an alarm set then wouldn't either. So this
-    // only asks for the key.
+    // Every other request names the alert by its key, so this asks for it first.
     let mut found = id.get_stub()?.fetch_with_str("https://object/key").await?;
     match found.status_code() {
         200 => {}
