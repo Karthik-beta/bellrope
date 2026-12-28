@@ -95,6 +95,7 @@ Only the maintainer deploys, or approves it for one session. The commands read `
 
 - **Replace a sender's secret:** run `mise run setup:sender -- FILE NAME` with the same name, and deploy with the file. Once the sender uses the new one, remove the old line and deploy again. Both must be in the file each time, because it replaces the whole list. If a line is wrong, every sender is refused, and the log names the line.
 - **Replace the bot's token:** send `/token` to @BotFather, run `mise run setup:secrets -- FILE --replace-token` yourself, deploy with the file, and repeat step 5. People stay connected.
+- **Get a warning when Bellrope stops:** see [the heartbeat](install.md#get-a-warning-when-bellrope-stops).
 - **Go back:** `mise run rollback` returns to the previous version, with the plan it had. Saved alerts stay.
 - **When Cloudflare refuses to go back:** this happens after a change to the list of Durable Object classes. Correct the code and deploy again, and keep the old class until no version uses it.
 - **Remove everything:** `mise run destroy` deletes the Worker and every saved alert. This can't be undone. If the token can't read key-value storage, the command ends with `Authentication error`, although the Worker is already gone.

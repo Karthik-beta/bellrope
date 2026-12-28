@@ -217,6 +217,31 @@ This looks the address up on your machine and tells Telegram to use that IP addr
 
 The `workers.dev` subdomain and the Cloudflare account stay.
 
+## Get a warning when Bellrope stops
+
+Bellrope can't tell anyone that Bellrope itself has stopped. If you turn on the heartbeat, it calls an address of your choice once a minute, and a service outside Bellrope warns you when the calls stop. This is optional, and off until you set it.
+
+1. **Choose a service (a person).** It must give you an `https://` address that expects a call each minute, and warn you when none comes. Let it warn you by something other than Telegram, such as email or a phone call, and after about five minutes without a call. Don't run it in the same Cloudflare account.
+2. **Set the address (a person).** Treat it as a secret, because whoever has it can hide that Bellrope stopped. Run this in your own terminal. It asks for the address and doesn't show it:
+
+   ```sh
+   mise run setup:heartbeat -- FILE
+   ```
+
+3. **Deploy with the file (a person),** as in step 7.
+
+**Check:** the service shows a call within two minutes. If not, Cloudflare's log for the Worker has an entry with `no heartbeat` each minute.
+
+To stop it, run `mise run setup:heartbeat -- FILE --off` and deploy with the file. Removing the line from the file isn't enough, because a deployment keeps the old address.
+
+| It shows | It doesn't show |
+| --- | --- |
+| Cloudflare is down, or the Worker was removed | Telegram is down, or refuses the bot |
+| The check each minute stopped, or a new version broke it | One alert that is stuck |
+| Storage can't be read or written, for example because the free plan's daily limit ran out | Requests from senders are refused while the check still runs |
+
+So whoever sends an alert still has to [check until someone answers](alerts.md#check-until-someone-answers).
+
 ## Later changes
 
 - **A new plan:** repeat steps 5 and 7, without `--secrets-file`.
@@ -230,6 +255,7 @@ The `workers.dev` subdomain and the Cloudflare account stay.
 | `--fixed-ip` | A test. The same setting, made by hand, worked on one deployment |
 | Deploying, connecting one person, and answering on a phone | Done by the maintainer. The permissions of that token aren't written down |
 | The token with one permission | Not tried |
+| The heartbeat | Tests with a pretend service. Not tried with a real one |
 | Removing everything | The command has been used. The whole list hasn't been tried |
 | An empty Cloudflare account, and a fresh agent | Not tried |
 | 15 minutes | Not measured. It isn't decided what they cover. Proposal: they start after step 2, once the person has both tokens |
