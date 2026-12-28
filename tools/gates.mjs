@@ -5,20 +5,21 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join } from "node:path";
 import { CASES } from "../tests/gates/cases.mjs";
 import { CHECKS } from "./check.mjs";
-import { git, isMain, lines, part, report, root } from "./lib.mjs";
+import { git, isMain, lines, part, report, root, spread } from "./lib.mjs";
 
 const copy = join(root, "target", "gates", "work");
 
-/** Seconds that the examples of a check took in CI on 27 December 2026. The others take less than ten. */
+/** Seconds that the examples of a check took in CI on 28 December 2026. The others take less than five. */
 const SECONDS = new Map([
-  ["journey", 108],
-  ["mutants", 60],
-  ["unit", 42],
-  ["proof", 40],
+  ["mutants", 87],
+  ["journey", 60],
   ["wasm-lint", 36],
-  ["coverage", 16],
-  ["model", 14],
-  ["wasm", 11],
+  ["unit", 33],
+  ["proof", 30],
+  ["coverage", 11],
+  ["lint", 8],
+  ["wasm", 8],
+  ["model", 7],
 ]);
 
 /** @param {string} check */
@@ -29,15 +30,10 @@ const seconds = (check) => SECONDS.get(check) ?? 2;
  * @param {import("../tests/gates/cases.mjs").Case[]} cases
  * @param {number} parts
  */
-export function shares(cases, parts) {
-  const found = Array.from({ length: parts }, () => ({ total: 0, cases: /** @type {typeof cases} */ ([]) }));
-  for (const check of [...new Set(cases.map((example) => example.check))].toSorted((a, b) => seconds(b) - seconds(a))) {
-    const lightest = found.reduce((least, next) => (next.total < least.total ? next : least));
-    lightest.total += seconds(check);
-    lightest.cases.push(...cases.filter((example) => example.check === check));
-  }
-  return found.map((share) => share.cases);
-}
+export const shares = (cases, parts) =>
+  spread([...new Set(cases.map((example) => example.check))], seconds, parts).map((checks) =>
+    checks.flatMap((check) => cases.filter((example) => example.check === check)),
+  );
 
 /** @param {string[]} args */
 const inCopy = (...args) => {

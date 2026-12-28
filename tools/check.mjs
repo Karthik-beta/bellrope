@@ -266,17 +266,8 @@ export const CHECKS = [
     files: JOURNEY,
     slow: true,
     packages: true,
-    // One file at a time, because both build the Worker in the same folder.
-    // Only the broken example in tests/gates sets the variable. It needs one file to fail, not every file again.
-    // A filter by name would hang: without a matching test, Node.js cleans up before the runtime has started.
-    run: [
-      "node",
-      "--test",
-      "--test-concurrency=1",
-      ...(process.env.BELLROPE_JOURNEY
-        ? [process.env.BELLROPE_JOURNEY]
-        : ["tests/skeleton/*.test.ts", "tests/agents/*.test.ts"]),
-    ],
+    parts: 2,
+    run: ["node", "tools/journey.mjs"],
     fix: "Correct the Worker. The runtime's log is shown above",
   },
   {
@@ -295,7 +286,7 @@ export const CHECKS = [
     kind: "test",
     files: GATED,
     slow: true,
-    parts: 3,
+    parts: 2,
     packages: true,
     run: ["node", "tools/gates.mjs"],
     fix: "Repair the check that accepted a broken example. Don't remove the example",
@@ -330,7 +321,7 @@ export const checksFor = (changed) => {
     : CHECKS.filter((check) => applies(check, changed));
 };
 
-/** The jobs of CI for these checks, one for each part: "rust", "gates-1-of-3".
+/** The jobs of CI for these checks, one for each part: "rust", "gates-1-of-2".
  * @param {Check[]} checks */
 export const groupsOf = (checks) => [
   ...new Set(

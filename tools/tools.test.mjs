@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import { index, search } from "./find.mjs";
 import { PROTECTED, changedContracts, lostTests, protectedIn, testNames, unmentioned } from "./honesty.mjs";
 import { finding } from "./finish.mjs";
 import { shares } from "./gates.mjs";
+import { testFiles } from "./journey.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
 import { formal, git, lines, part, read, root } from "./lib.mjs";
@@ -107,7 +108,7 @@ test("the jobs of CI run every check, and every part, exactly once", () => {
     runs.length,
     CHECKS.reduce((sum, { parts = 1 }) => sum + parts, 0),
   );
-  for (const job of ["gates", "gates-0-of-3", "gates-4-of-3", "gates-1-of-2", "rust-1-of-1", "nothing", ""])
+  for (const job of ["gates", "gates-0-of-2", "gates-3-of-2", "gates-1-of-3", "rust-1-of-1", "nothing", ""])
     assert.deepEqual(checksIn(job), [], job);
 });
 
@@ -127,6 +128,15 @@ test("the parts of a slow check cover all of it once, and none is empty", () => 
     CASES.map(({ rule }) => rule).toSorted(),
   );
   assert.ok(found.length === parts && found.every((share) => share.length > 0));
+  // Every test file of the project is in one part of the journey, and a change to it starts the check.
+  const journey = CHECKS.find((check) => check.name === "journey");
+  const files = Array.from({ length: journey?.parts ?? 0 }, (_, at) => testFiles(at + 1, journey?.parts ?? 0));
+  const all = readdirSync(join(root, "tests"), { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(test|spec)\.\w+$/.test(file))
+    .map((file) => `tests/${file.replaceAll("\\", "/")}`);
+  assert.ok(files.length > 1 && files.every((share) => share.length > 0));
+  assert.deepEqual(files.flat().toSorted(), all.toSorted());
+  for (const file of all) assert.match(file, journey?.files ?? /^$/, `a change to ${file} doesn't run the journey`);
   for (let total = 0; total < 20; total += 1)
     assert.equal(dealt(total, 1, 3) + dealt(total, 2, 3) + dealt(total, 3, 3), total);
   assert.deepEqual(part(["--part=2/3"]), [2, 3]);
@@ -150,7 +160,7 @@ test("the required check needs every other job of CI, and no script sets the var
   assert.deepEqual(setters, ["tests/gates/cases.mjs", "tools/mutants.mjs", "tools/tools.test.mjs"]);
   // The same for the broken example that runs one file of the journey. The real check runs every file and test.
   const filters = lines(git("grep", "-lE", "BELLROPE_JOURNEY|NODE_OPTIONS|--test-(name|skip)-pattern|--test-only"));
-  assert.deepEqual(filters, ["tests/gates/cases.mjs", "tools/check.mjs", "tools/tools.test.mjs"]);
+  assert.deepEqual(filters, ["tests/gates/cases.mjs", "tools/journey.mjs", "tools/tools.test.mjs"]);
 });
 
 test("only the last step of the required check decides, and the report can't", () => {
