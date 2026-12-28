@@ -130,6 +130,55 @@ impl Line {
     }
 }
 
+/// An alert in the list of open alerts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// When the alert has something to do.
+    pub due_ms: u64,
+    /// The [`version`] of the alert that said so. Zero if it was saved before there were versions.
+    pub version: u64,
+}
+
+impl Listed {
+    /// The numbers to store.
+    #[must_use]
+    pub fn write(self) -> [u64; 2] {
+        [self.due_ms, self.version]
+    }
+
+    /// Reads stored numbers. `None` means that they are damaged.
+    #[must_use]
+    pub fn read(numbers: &[u64]) -> Option<Self> {
+        match *numbers {
+            [due_ms] => Some(Self { due_ms, version: 0 }),
+            [due_ms, version] => Some(Self { due_ms, version }),
+            _ => None,
+        }
+    }
+
+    /// The entry after its alert told the list something. A `due_ms` of `None` takes it off.
+    ///
+    /// Calls can arrive in the wrong order (SIM-1). One that is older than the entry only ever makes it earlier. At
+    /// worst the alert is then woken too early, which changes nothing.
+    #[must_use]
+    pub fn updated(self, due_ms: Option<u64>, version: u64) -> Option<Self> {
+        if version < self.version {
+            let due_ms = due_ms.map_or(self.due_ms, |due_ms| due_ms.min(self.due_ms));
+            return Some(Self { due_ms, ..self });
+        }
+        due_ms.map(|due_ms| Self { due_ms, version })
+    }
+}
+
+/// Which of two calls to the list of open alerts is newer. `lines` is the length of the alert's history.
+///
+/// It grows with each line, and nothing extra is stored for it. After a deletion the lines start again, but the first
+/// round is then the time, which is far ahead of what the deleted alert had. So is the time while there is no alert.
+#[must_use]
+pub fn version(alert: Option<Alert>, lines: u64, now_ms: u64) -> u64 {
+    alert.map_or(now_ms, |alert| alert.place.round.saturating_add(lines))
+}
+
 /// The word for a status that the sender sees.
 #[must_use]
 pub fn status_name(status: Status) -> &'static str {

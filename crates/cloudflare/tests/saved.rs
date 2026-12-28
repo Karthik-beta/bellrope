@@ -1,6 +1,8 @@
 //! What is saved can be read again, and damage is noticed instead of guessed at (ENG-11, KEEP-3).
 
-use bellrope_cloudflare::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
+use bellrope_cloudflare::saved::{
+    message_key, message_prefix, read_timer_key, status_name, timer_key, version, Line, Listed, Saved,
+};
 use bellrope_cloudflare::telegram::{connect, Book};
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 
@@ -96,6 +98,42 @@ fn version_1_stays_readable() {
         assert_eq!(read_timer_key(key), Some(timer));
         assert_eq!(timer_key(timer), key);
     }
+}
+
+/// Never change these examples. Until December 2026, an entry in the list of open alerts was only a time.
+#[test]
+fn the_list_of_open_alerts_stays_readable() {
+    let listed = |due_ms, version| Some(Listed { due_ms, version });
+    assert_eq!(Listed::read(&[70]), listed(70, 0));
+    assert_eq!(Listed::read(&[70, 16]), listed(70, 16));
+    assert_eq!(listed(70, 16).unwrap().write(), [70, 16]);
+    assert_eq!((Listed::read(&[]), Listed::read(&[1, 2, 3])), (None, None));
+}
+
+/// Old and new versions run side by side after a deployment (FAIL-6). An old one tells the list no version.
+#[test]
+fn an_older_update_never_removes_or_delays_an_entry_of_the_list() {
+    let entry = |due_ms, version| Listed { due_ms, version };
+    let old = entry(70, 0);
+    assert_eq!(old.updated(Some(80), 0), Some(entry(80, 0)));
+    assert_eq!(old.updated(None, 0), None);
+    assert_eq!(old.updated(Some(80), 16), Some(entry(80, 16)));
+    assert_eq!(old.updated(None, 16), None);
+    let new = entry(70, 16);
+    assert_eq!(new.updated(Some(80), 16), Some(entry(80, 16)));
+    assert_eq!(new.updated(None, 16), None);
+    for older in [0, 15] {
+        assert_eq!(new.updated(None, older), Some(new));
+        assert_eq!(new.updated(Some(80), older), Some(new));
+        assert_eq!(new.updated(Some(60), older), Some(entry(60, 16)));
+    }
+}
+
+#[test]
+fn a_version_grows_with_each_line_and_after_a_deletion() {
+    let alert = saved(Status::Open, [false; 4], None).alert;
+    assert_eq!(version(Some(alert), 9, 1_000), 16);
+    assert_eq!(version(None, 0, 1_000), 1_000);
 }
 
 /// Never change this example. The people who have connected are stored like this, and without them nobody can be

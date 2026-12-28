@@ -171,6 +171,27 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   await printed(/"alert_id":"damaged-1","event":"check","step":"not woken"/);
 });
 
+test("an alert that starts again stays on the list, although the end of its last round arrives later", async () => {
+  // This key never gets an alarm, and what takes it off the list arrives three seconds late.
+  const [, first] = await call("POST", "lost-slow-1");
+  await call("POST", "lost-slow-1/resolve");
+  const held = /"alert_id":"lost-slow-1","event":"check","step":"held back"/;
+  // The list hears that the alert has ended when its timer runs, up to ten seconds later.
+  for (let runs = 0; runs < 60 && !held.test(output()); runs += 1) {
+    void check();
+    await sleep(500);
+  }
+  const [status, again] = await call("POST", "lost-slow-1");
+  assert.deepEqual([status, again.status, again.round], [200, "open", first.round + 1]);
+  await sleep(4000);
+  for (let runs = 0; runs < 10 && chats("lost-slow-1").length === 0; runs += 1) {
+    await check();
+    await sleep(1000);
+  }
+  assert.deepEqual(chats("lost-slow-1"), [alex], "the check each minute still knows it");
+  await call("POST", "lost-slow-1/resolve");
+});
+
 test("a heartbeat goes out only when it is set, and only after a check that could use storage", async () => {
   const beats: string[] = [];
   let status = 200;

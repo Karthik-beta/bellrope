@@ -111,7 +111,7 @@ Measured on Cloudflare on 27 December 2026. Both versions got the same 60 made-u
 
 So each alert gets its own object. The Phase 0 example wrote four stored rows for each alert, and the free plan allows 100,000 a day. The engine writes more, as the next section shows.
 
-An object for each alert can't list the others. A list of open alerts is needed for ENG-10, and it is saved before "accepted" is answered (KEEP-2).
+An object for each alert can't list the others. A list of open alerts is needed for ENG-10, and it is saved before "accepted" is answered (KEEP-2). Calls to the list can overtake each other, so each one carries a version that grows with the alert's history. An older one never removes an entry or makes it later (SIM-1).
 
 ## What 1,000 alerts cost
 

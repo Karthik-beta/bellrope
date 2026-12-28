@@ -6,12 +6,16 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 
 use bellrope_cloudflare::pager::{Host, LAST_MESSAGE_FOR_MS};
+use bellrope_cloudflare::saved::{version, Listed};
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+
+/// What an alert tells the list of open alerts: when it is due, or `None` to take it off, and its version.
+pub type Told = (Option<u64>, u64);
 
 /// The program stopped here, as if the machine had failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +39,9 @@ pub struct Pocket {
     pub changed_ms: Cell<Option<u64>>,
     /// What the list of open alerts says about this one.
     pub listed_ms: Cell<Option<u64>>,
+    pub listed_version: Cell<u64>,
+    /// Holds back what the list is told, so that a test can deliver it in any order.
+    pub held: RefCell<Option<Vec<Told>>>,
     /// When the program runs again by itself.
     pub alarm_ms: Cell<Option<u64>>,
     /// How many more changes succeed before the program crashes. `None` never crashes.
@@ -69,6 +76,17 @@ impl Pocket {
 
     pub fn alert(&self) -> Option<Alert> {
         self.saved.borrow().as_ref().map(|(alert, _)| *alert)
+    }
+
+    /// The list of open alerts gets what this one told it.
+    pub fn deliver(&self, (due_ms, version): Told) {
+        let before = self.listed_ms.get().map(|due_ms| Listed {
+            due_ms,
+            version: self.listed_version.get(),
+        });
+        let after = before.unwrap_or_default().updated(due_ms, version);
+        self.listed_ms.set(after.map(|listed| listed.due_ms));
+        self.listed_version.set(after.unwrap_or_default().version);
     }
 }
 
@@ -136,7 +154,13 @@ impl Host for Pocket {
 
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Crash> {
         self.change()?;
-        self.listed_ms.set(due_ms);
+        let lines = self.history.borrow().len() as u64;
+        let told = (due_ms, version(self.alert(), lines, self.now_ms.get()));
+        if let Some(held) = self.held.borrow_mut().as_mut() {
+            held.push(told);
+        } else {
+            self.deliver(told);
+        }
         Ok(())
     }
 

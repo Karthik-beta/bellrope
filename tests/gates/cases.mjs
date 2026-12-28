@@ -256,6 +256,14 @@ export const CASES = [
     expect: /flaky/,
   },
   {
+    rule: "SIM-1 late call that empties the list of open alerts",
+    check: "unit",
+    file: "crates/cloudflare/src/saved.rs",
+    find: "if version < self.version {",
+    put: "if false {",
+    expect: /FAIL.*an_open_alert_stays_on_the_list/,
+  },
+  {
     rule: "PRF-7 bug that a replay catches",
     check: "unit",
     file: ADAPTER,

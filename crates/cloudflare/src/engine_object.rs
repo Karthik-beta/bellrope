@@ -4,7 +4,7 @@ use crate::log;
 use crate::open_alerts;
 use crate::pager::{alarm_at, busy, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS};
 use crate::plan_file::{self, name_at, PlanFile};
-use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
+use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, version, Line, Saved};
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use crate::telegram_object::{self, stored, tell};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
@@ -587,8 +587,13 @@ impl Host for CloudflareHost<'_> {
 
     async fn list_open(&self, due_ms: Option<u64>) -> Result<()> {
         let key = &self.key;
-        let (method, path) = due_ms.map_or((Method::Delete, format!("/{key}/")), |due_ms| {
-            (Method::Put, format!("/{key}/{due_ms}"))
+        // No other event can run between this and the read that `due_ms` comes from, so they belong together.
+        let saved = self.saved().await?;
+        let lines = saved.as_ref().map_or(0, |saved| saved.lines);
+        let version = version(saved.map(|saved| saved.alert), lines, self.now_ms());
+        // After a question mark, because a list that still runs the release before reads only the path (FAIL-6).
+        let (method, path) = due_ms.map_or((Method::Delete, format!("/{key}/?{version}")), |due_ms| {
+            (Method::Put, format!("/{key}/{due_ms}?{version}"))
         });
         let request = Request::new(&format!("https://object{path}"), method)?;
         let reply = open_alerts::list(self.env)?.fetch_with_request(request).await?;
