@@ -135,8 +135,8 @@ export function failuresIn(jobs, resultOf, logOf, run) {
         reproduce: `gh run rerun ${run} --failed`,
         fix:
           step === CHECKS_STEP
-            ? "The checks started, but left no result. Look in the log for a time limit, too little memory, or a check that failed"
-            : "No check failed here. Run the job again once. If it fails again, repair the step",
+            ? "The checks started, but were stopped before they ended, often by a time limit or too little memory. Run the job again, or leave it to the maintainer. If it happens again, look at the end of the log"
+            : "No check failed: the job stopped before it reached your change. Running it again usually helps. If you can't do that, leave it, and the maintainer will. If it happens again, the log shows what this step needs",
         docs: REPAIR,
       },
     ];
@@ -240,7 +240,9 @@ function merge(folder) {
     HEAD: head = "",
     PR: pr,
     RESULTS: results = "",
+    WANTED: wanted = "",
   } = process.env;
+  const green = results !== "" && results === wanted;
   rmSync(folder, { recursive: true, force: true });
   try {
     gh("run", "download", run, "--pattern", "result-*", "--dir", folder);
@@ -248,7 +250,7 @@ function merge(folder) {
     console.error(String(error)); // no job got as far as its checks
   }
   const { jobs } = /** @type {{ jobs: Job[] }} */ (api(`actions/runs/${run}/attempts/${attempt}/jobs?per_page=100`));
-  const failures = failuresIn(
+  const found = failuresIn(
     jobs,
     (group) => {
       const file = join(folder, `result-${group}`, "result.json");
@@ -263,8 +265,9 @@ function merge(folder) {
     },
     run,
   );
-  if (failures.length === 0 && results.split(" ").some((result) => result !== "success"))
-    throw new Error(`No failure was found, but the results are: ${results}`);
+  // A job that was skipped on purpose is no failure.
+  const failures = green ? [] : found;
+  if (failures.length === 0 && !green) throw new Error(`No failure was found, but the results are: ${results}`);
   /** @type {Place} */
   let place = pr ? UNKNOWN : { behind_main: 0, conflicts: false, overlaps: [] };
   try {

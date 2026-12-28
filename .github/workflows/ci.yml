@@ -30,6 +30,8 @@ jobs:
       groups: ${{ steps.jobs.outputs.groups }}
       skipped: ${{ steps.jobs.outputs.skipped }}
       minutes: ${{ steps.jobs.outputs.minutes }}
+      key: ${{ steps.image.outputs.cache-primary-key }}
+      image: ${{ steps.jobs.outputs.heavy != 'true' && 'unused' || steps.image.outputs.cache-hit == 'true' && 'cached' || 'build' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,9 +41,54 @@ jobs:
         run: |
           node tools/check.mjs jobs >> "$GITHUB_OUTPUT"
           echo "minutes=$(node -p 'require("./budgets.json").check.ciMinutes')" >> "$GITHUB_OUTPUT"
+      # The name holds everything that goes into the image, so a change to one of these files never gets an older image.
+      - id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/image
+          key: image-${{ hashFiles('.devcontainer/Dockerfile', 'mise.toml', 'mise.lock', 'tools/setup.sh') }}
+          lookup-only: true
+
+  # Builds the image once for all jobs that need it, unless main has saved the same one (CHK-7).
+  image:
+    needs: plan
+    if: needs.plan.outputs.image == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the dev container
+        uses: $/.github/actions/build
+      - name: Pack the image
+        shell: bash
+        run: |
+          mkdir /tmp/image
+          docker save bellrope-dev | zstd -T0 --quiet -o /tmp/image/image.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: /tmp/image
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+      # Only main saves it. One image takes a sixth of the space that all caches share.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/image
+          key: ${{ needs.plan.outputs.key }}
 
   check:
-    needs: plan
+    needs: [plan, image]
+    # Without this, a job is skipped when one that it needs was. Any other result of `image` stops it.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.image.result) }}
+    env:
+      SMALL: ${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     permissions:
@@ -55,18 +102,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the dev container
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - if: env.SMALL == 'false' && needs.plan.outputs.image == 'cached'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          context: .
-          file: .devcontainer/Dockerfile
-          target: ${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || '' }}
-          tags: bellrope-dev
-          load: true
-          # Each stage has a cache of its own, because the last build to finish replaces it. "buildkit" is Docker's default.
-          cache-from: type=gha,scope=${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || 'buildkit' }}
-          cache-to: type=gha,mode=max,scope=${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) && 'small' || 'buildkit' }}
+          path: /tmp/image
+          key: ${{ needs.plan.outputs.key }}
+      - if: env.SMALL == 'false' && needs.image.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: /tmp/image
+      - name: Load the dev container
+        id: load
+        if: env.SMALL == 'false'
+        run: |
+          if [ -f /tmp/image/image.tar.zst ]; then docker load --input /tmp/image/image.tar.zst; else echo "missing=true" >> "$GITHUB_OUTPUT"; fi
+      # The small image is quick to build. The whole one is built here only if it left the cache after `plan` saw it.
+      - name: Build the dev container
+        if: env.SMALL == 'true' || steps.load.outputs.missing == 'true'
+        uses: $/.github/actions/build
+        with:
+          target: ${{ env.SMALL == 'true' && 'small' || '' }}
       - name: Run the checks
         env:
           GROUP: ${{ matrix.group }}
@@ -99,9 +155,10 @@ jobs:
 
   # The only check that main needs to require. It fails unless every job passed.
   # What a change can't affect gets no job at all (see `plan`), so a job that was skipped or cancelled is a failure here.
+  # Only `image` may be skipped, and only when `plan` said that nobody waits for it.
   passed:
     if: always()
-    needs: [plan, check, licences]
+    needs: [plan, image, check, licences]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -122,7 +179,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          RESULTS: ${{ needs.plan.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
+          RESULTS: ${{ needs.plan.result }} ${{ needs.image.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
+          WANTED: success ${{ needs.plan.outputs.image == 'build' && 'success' || 'skipped' }} success success
         run: |
           node tools/report.mjs merge target/results
           cat .logs/report.md >> "$GITHUB_STEP_SUMMARY"
@@ -138,9 +196,10 @@ jobs:
       - name: Decide
         env:
           SKIPPED: ${{ needs.plan.outputs.skipped }}
-          RESULTS: ${{ needs.plan.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
+          RESULTS: ${{ needs.plan.result }} ${{ needs.image.result }} ${{ needs.check.result }} ${{ needs.licences.result }}
+          WANTED: success ${{ needs.plan.outputs.image == 'build' && 'success' || 'skipped' }} success success
         run: |
           echo "Skipped on purpose: $SKIPPED"
-          echo "Results of plan, check and licences: $RESULTS"
+          echo "Results of plan, image, check and licences: $RESULTS. Wanted: $WANTED"
           cat .logs/report.md || echo "There is no report. Read the logs of the jobs that failed"
-          test "$RESULTS" = "success success success"
+          test "$RESULTS" = "$WANTED"

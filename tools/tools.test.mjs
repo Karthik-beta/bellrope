@@ -8,7 +8,7 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
 import { CASES } from "../tests/gates/cases.mjs";
-import { CHECKS, checksFor, checksIn, groupsOf, tail } from "./check.mjs";
+import { CHECKS, SMALL, checksFor, checksIn, groupsOf, tail } from "./check.mjs";
 import { problem } from "./commits.mjs";
 import { mismatches, pins } from "./doctor.mjs";
 import { brokenLinks, codeProblems, rewritten, wrongCommands } from "./documents.mjs";
@@ -143,7 +143,9 @@ test("the required check needs every other job of CI, and no script sets the var
   assert.match(passed, /^ {4}if: always\(\)$/m);
   assert.ok(passed.includes(`needs: [${others.join(", ")}]`));
   assert.ok(passed.includes(`RESULTS: ${others.map((name) => `\${{ needs.${name}.result }}`).join(" ")}\n`));
-  assert.ok(passed.includes(`test "$RESULTS" = "${others.map(() => "success").join(" ")}"`));
+  // Only the image may be skipped, and only when `plan` said that no job waits for it.
+  const image = "${{ needs.plan.outputs.image == 'build' && 'success' || 'skipped' }}";
+  assert.ok(passed.includes(`WANTED: ${others.map((name) => (name === "image" ? image : "success")).join(" ")}\n`));
   const setters = lines(git("grep", "-l", "BELLROPE_MUTANTS")).filter((file) => !file.startsWith("docs/"));
   assert.deepEqual(setters, ["tests/gates/cases.mjs", "tools/mutants.mjs", "tools/tools.test.mjs"]);
 });
@@ -155,9 +157,27 @@ test("only the last step of the required check decides, and the report can't", (
     .split(/^ {6}- /m)
     .slice(1);
   const last = steps.pop() ?? "";
-  assert.match(last.trimEnd(), /\n {10}test "\$RESULTS" = "success success success"$/);
+  assert.match(last.trimEnd(), /\n {10}test "\$RESULTS" = "\$WANTED"$/);
   assert.doesNotMatch(last, /continue-on-error|^ {8}if:/m);
   assert.ok(steps.length > 0 && steps.every((step) => step.includes("continue-on-error: true")));
+});
+
+test("the name of the image holds everything that goes into it, and only main saves it", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const copied = [...read(".devcontainer/Dockerfile").matchAll(/^COPY (.+) \S+$/gm)].flatMap(([, files = ""]) =>
+    files.split(" "),
+  );
+  const named = ci.match(/key: image-\$\{\{ hashFiles\(([^)]*)\)/)?.[1] ?? "";
+  for (const file of [".devcontainer/Dockerfile", ...copied]) assert.ok(named.includes(`'${file}'`), file);
+  assert.match(ci, /- if: github\.ref == 'refs\/heads\/main'\n {8}uses: actions\/cache\/save@/);
+  assert.equal(ci.match(/cache\/save@/g)?.length, 1);
+  assert.match(
+    read(".github/actions/build/action.yml"),
+    /cache-to: \$\{\{ inputs\.target && github\.ref == 'refs\/heads\/main' &&/,
+  );
+  assert.ok(
+    ci.includes(`SMALL: \${{ contains(fromJSON('${JSON.stringify(SMALL).replace(",", ", ")}'), matrix.group) }}`),
+  );
 });
 
 test("a report keeps the lines that matter and finds the place", () => {

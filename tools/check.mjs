@@ -303,6 +303,9 @@ export const CHECKS = [
   },
 ];
 
+/** These run in the small container, which each job builds for itself. */
+export const SMALL = ["documents", "scripts"];
+
 /**
  * @param {Check} check
  * @param {string[]} changed
@@ -367,7 +370,9 @@ function main([mode, flag, group]) {
   if (mode === "jobs") {
     const chosen = process.env.CHECK_ALL === "false" ? checksFor(changedFiles()) : CHECKS;
     const skipped = CHECKS.filter((check) => !chosen.includes(check)).map((check) => check.name);
-    console.log(`groups=${JSON.stringify(groupsOf(chosen))}\nskipped=${skipped.join(", ") || "none"}`);
+    const groups = groupsOf(chosen);
+    const heavy = groups.some((name) => !SMALL.includes(name));
+    console.log(`groups=${JSON.stringify(groups)}\nheavy=${heavy}\nskipped=${skipped.join(", ") || "none"}`);
     return;
   }
   let selected = CHECKS;
