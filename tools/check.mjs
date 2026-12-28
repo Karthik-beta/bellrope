@@ -267,7 +267,16 @@ export const CHECKS = [
     slow: true,
     packages: true,
     // One file at a time, because both build the Worker in the same folder.
-    run: ["node", "--test", "--test-concurrency=1", "tests/skeleton/*.test.ts", "tests/agents/*.test.ts"],
+    // Only the broken example in tests/gates sets the variable. It needs one file to fail, not every file again.
+    // A filter by name would hang: without a matching test, Node.js cleans up before the runtime has started.
+    run: [
+      "node",
+      "--test",
+      "--test-concurrency=1",
+      ...(process.env.BELLROPE_JOURNEY
+        ? [process.env.BELLROPE_JOURNEY]
+        : ["tests/skeleton/*.test.ts", "tests/agents/*.test.ts"]),
+    ],
     fix: "Correct the Worker. The runtime's log is shown above",
   },
   {

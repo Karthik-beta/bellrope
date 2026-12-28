@@ -133,13 +133,13 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
           docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY -e GUEST bellrope-dev mise run check --group "$GROUP"
-      # For the report. If the checks never started, there is no file.
+      # For the report, and to see what a slow check spent its time on. If the checks never started, there is no file.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         continue-on-error: true
         with:
           name: result-${{ matrix.group }}
-          path: .logs/result.json
+          path: .logs
           include-hidden-files: true
           if-no-files-found: ignore
           overwrite: true

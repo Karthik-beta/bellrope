@@ -445,6 +445,8 @@ export const CASES = [
     file: "crates/cloudflare/src/sender_object.rs",
     find: ".unwrap_or_default()) else {",
     put: ".unwrap_or_default()).or(senders.first()) else {",
+    // Only the file with the test that catches this. The check itself runs them all.
+    env: { BELLROPE_JOURNEY: "tests/skeleton/pager.test.ts" },
     expect: /401/,
   },
   {

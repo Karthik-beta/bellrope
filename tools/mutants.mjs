@@ -78,6 +78,9 @@ if (isMain(import.meta.url)) {
     `${at - 1}/${parts}`,
   );
   console.log(run.stdout, run.stderr);
+  // How long each bug took to compile and to test.
+  const outcomes = join(copy, "mutants.out", "outcomes.json");
+  if (existsSync(outcomes)) cpSync(outcomes, join(root, ".logs", "mutants.json"));
   const list = (/** @type {string} */ name) => {
     const file = join(copy, "mutants.out", `${name}.txt`);
     return existsSync(file) ? lines(readFileSync(file, "utf8")) : [];
