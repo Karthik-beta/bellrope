@@ -69,7 +69,7 @@ Cloudflare's free plan allows 50 requests in one run. A run sends or changes at 
 ## What it can't promise
 
 - **That a person saw the message.** It knows only that the channel took it. That is why it goes on until someone answers.
-- **Anything while Cloudflare is down.** The sender gets no "accepted", and has to try another way. It also [checks until someone answers](guides/alerts.md#check-until-someone-answers), because an open alert stops too. A standby elsewhere is a later idea.
+- **Anything while Cloudflare is down.** The sender gets no "accepted", and has to try another way. It also [checks until someone answers](guides/alerts.md#check-until-someone-answers), because an open alert stops too. An optional [heartbeat](guides/install.md#get-a-warning-when-bellrope-stops) lets an outside service warn a person. A standby elsewhere is a later idea.
 - **Exact times.** Timers can be late. The limit that is acceptable has to be measured first.
 
 ## Choices made

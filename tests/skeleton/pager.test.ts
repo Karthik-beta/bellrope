@@ -1,6 +1,8 @@
 // The engine from end to end, in Cloudflare's own runtime on this machine, with a pretend Telegram.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -167,6 +169,70 @@ test("the check each minute delivers an alert whose timers are lost, among a hun
   assert.deepEqual(waiting(), []);
   assert.deepEqual([...new Set(chats("lost-0"))], [alex, sam]);
   await printed(/"alert_id":"damaged-1","event":"check","step":"not woken"/);
+});
+
+test("a heartbeat goes out only when it is set, and only after a check that could use storage", async () => {
+  const beats: string[] = [];
+  let status = 200;
+  const service = createServer((request, response) => {
+    beats.push(`${request.method ?? ""} ${request.url ?? ""}`);
+    if (status > 0) response.writeHead(status).end();
+  });
+  await new Promise<void>((done) => service.listen(0, "127.0.0.1", done));
+  const received = async (count: number) => {
+    for (let tries = 0; tries < 20 && beats.length < count; tries += 1) await sleep(250);
+    await sleep(500);
+    assert.deepEqual(beats, Array(count).fill("GET /made-up-address"));
+  };
+  try {
+    await check();
+    await received(0);
+    await kill();
+    const url = `http://127.0.0.1:${String((service.address() as AddressInfo).port)}/made-up-address`;
+    await start([...vars, `HEARTBEAT_URL:${url}`]);
+    await check();
+    await received(1);
+
+    // While this alert is open, the check can't use its storage.
+    await call("POST", "unchecked-1");
+    await check();
+    await printed(/"event":"check","step":"check failed"/);
+    await received(1);
+    await call("POST", "unchecked-1/resolve");
+
+    // The list hears that the alert has ended when its timer runs, up to ten seconds later.
+    status = 500;
+    for (let tries = 0; tries < 30 && beats.length < 2; tries += 1) {
+      await check();
+      await sleep(500);
+    }
+    await received(2);
+    await printed(/"event":"check","step":"no heartbeat","error":"status 500"/);
+
+    // A service that never answers doesn't keep a late alert waiting.
+    status = 0;
+    await call("POST", "lost-beat");
+    await sleep(1500);
+    void check();
+    for (let tries = 0; tries < 20 && sent("lost-beat").length === 0; tries += 1) await sleep(250);
+    assert.deepEqual(chats("lost-beat"), [alex]);
+    await printed(/"event":"check","step":"no heartbeat","error":"no answer"/);
+    await call("POST", "lost-beat/resolve");
+    const entries = output()
+      .split("\n")
+      .filter((line) => line.includes('"event":'));
+    assert.ok(entries.every((line) => !line.includes("made-up-address")));
+
+    await kill();
+    const already = output().length;
+    await start([...vars, "HEARTBEAT_URL:off"]);
+    await check();
+    await received(3);
+    assert.doesNotMatch(output().slice(already), /no heartbeat/, "it doesn't even try");
+  } finally {
+    service.closeAllConnections();
+    service.close();
+  }
 });
 
 test("a wrong secret, a wrong key and an unknown alert are refused", async () => {

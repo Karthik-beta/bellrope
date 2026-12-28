@@ -46,6 +46,7 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | KEEP-4 | Finished alerts are deleted after 30 days | A test with a changed clock |
 | KEEP-5 | Each request stays under the free plan's 10 ms of CPU time, for 99 of 100 | 1,000 made-up alerts on Cloudflare |
 | KEEP-6 | An agent can install it from the documents alone, in 15 minutes | A fresh session with an empty account |
+| KEEP-7 | An optional heartbeat, off by default: after each check that could read and write its storage, Bellrope calls one address. A service outside Bellrope then notices when the calls stop. A slow or failing service never delays an alert | A test in the local runtime with a pretend service, and one that can't use its storage |
 
 ## Choices made
 
