@@ -65,6 +65,14 @@ description = "Simulate 100,000 histories instead of the usual 500"
 env = { BELLROPE_SEEDS = "100000" }
 run = "cargo nextest run --locked --release -p bellrope-cloudflare --test simulation"
 
+[tasks.seeds]
+description = "Run the whole pager's simulator with new seeds for an hour, or for another number of minutes: mise run seeds -- 5"
+run = "node tools/seeds.mjs"
+
+[tasks.planted]
+description = "Plant every known bug, and see which the whole pager's simulator catches (SIM-6)"
+run = "node tools/planted.mjs"
+
 [tasks.deflake]
 description = "Repeat one test: TEST=name RUNS=50 mise run deflake. The workflow Deflake does this in CI"
 run = ["pnpm install --frozen-lockfile --prefer-offline", "node tools/deflake.mjs"]

@@ -182,10 +182,21 @@ A random test that finds a failing case isn't flaky, even if it passes the next 
 
 - **A property (proptest):** the report has a line that starts with `cc`. Commit it in `crates/core/tests/properties.proptest-regressions`. A run on your computer adds it there by itself.
 - **The simulation:** the message names the seed. Add a test that calls `simulate` with it in `crates/cloudflare/tests/simulation.rs`.
-- **The simulation of the whole pager:** the message names the seed, says what broke, and shows what happened to that alert. See it again with `BELLROPE_SEED=N cargo test -p bellrope-cloudflare --test whole_pager one_seed`. A change to the simulator gives every seed another meaning, so don't keep the number. Write the shortest case as a test of its own, like `an_earlier_message_never_takes_a_new_text`.
+- **The simulation of the whole pager:** the message names the seed, says what broke, and shows what happened to that alert. `BELLROPE_SEED=N cargo test -p bellrope-cloudflare --test whole_pager one_seed` shows it again, cuts it down to the fewest events, and saves it in `crates/cloudflare/tests/failures/`. Give the file a name that says what broke, and commit it with the correction. It then runs every time. A change to what the simulator asks its random numbers gives seeds and saved failures another meaning. So also write an important case as a test of its own, like `an_earlier_message_never_takes_a_new_text`.
+- **The nightly run of the whole pager:** the issue "The simulator found a failing seed" has the shortest run already. Go on as above, on the commit that it names.
 - **The fuzz target:** download the input from the run's files. Write its events as a test in `crates/core/src/engine.rs`.
 
 **Done when** the new case failed before the correction, and passes after it.
+
+## Change code that a planted bug is in
+
+`tests/gates/planted.mjs` lists bugs that the simulator of the whole pager must catch (SIM-6). Each names a text in the code, and a test fails when that text is gone.
+
+1. Change `find` and `put`, so that the same bug is planted in the new code.
+2. Run `mise run planted -- "TEXT"`, with a part of the bug's name. It takes a few minutes.
+3. If the bug can't happen any more, remove it, and say so in the pull request.
+
+**Done when** the bug is caught again. All of them run every night, and the summary of that run shows how many seeds each one needed.
 
 ## Review an important change
 

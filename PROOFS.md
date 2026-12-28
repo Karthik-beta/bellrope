@@ -68,6 +68,8 @@ To see whether this model finds real mistakes, `tools/model.mjs` takes away one 
 | The whole pager with many alerts at once, when calls are late, lost or in the wrong order, objects stop, storage refuses, records are damaged and clocks jump. Once the faults stop, every accepted alert goes on in time (SIM-3, SIM-4) | [`whole_pager.rs`](crates/cloudflare/tests/whole_pager.rs), with the real code of the alerts, the list of open alerts, the senders' counts and the list of people, and a [pretend Cloudflare and Telegram](crates/cloudflare/tests/cloud/mod.rs). It is a simulation and not a proof |
 | The Worker's secret check, storage, timers and logs | `pager.test.ts` and `senders.test.ts`, in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
+| The simulator of the whole pager notices planted bugs (SIM-6). One is missed on purpose: an old button that the adapter lets through, because the core refuses it too | [`planted.mjs`](tests/gates/planted.mjs), every night. Its run shows how many seeds each bug needed |
+| A failure of that simulator is cut down to the fewest events, and becomes a test (SIM-5) | [`failures/`](crates/cloudflare/tests/failures), which starts with a planted failure |
 
 ## Assumed
 
