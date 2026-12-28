@@ -2,12 +2,15 @@
 
 use crate::log;
 use crate::open_alerts;
-use crate::pager::{alarm_at, busy, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS};
+use crate::pager::{
+    alarm_at, busy, first_alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS,
+};
 use crate::plan_file::{self, name_at, PlanFile};
 use crate::saved::{
     message_key, message_prefix, read_message, read_timer_key, status_name, timer_key, version, write_message, Line,
     Saved,
 };
+use crate::senders::NOT_SAVED;
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use crate::telegram_object::{self, stored, tell};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
@@ -45,6 +48,21 @@ pub async fn post_text(object: &Stub, path: &str, text: &str) -> Result<Response
     object.fetch_with_request(request).await // others
 }
 
+/// Fails while a store pretends to refuse every change: from the first to the second time in a key such as
+/// `full-1000-2000`. Only for tests (KEEP-8).
+pub fn refusing(key: &str) -> Result<()> {
+    if cfg!(feature = "test-faults") {
+        let times = key.split_once("full-").map_or("", |(_, times)| times);
+        let mut times = times.split('-').map_while(|time| time.parse::<u64>().ok());
+        if let (Some(from), Some(until)) = (times.next(), times.next()) {
+            if (from..until).contains(&Date::now().as_millis()) {
+                return Err(Error::JsError("database or disk is full: SQLITE_FULL".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One alert. Its name is the alert's key.
 #[durable_object]
 pub struct Pager {
@@ -67,6 +85,7 @@ impl Pager {
             opening: None,
             who: "the sender".into(),
             chats: OnceCell::new(),
+            changed: Cell::new(false),
         }
     }
 
@@ -171,7 +190,7 @@ impl DurableObject for Pager {
             Err(error) => {
                 let key = route(&path).map_or("", |(key, _)| key);
                 self.host(key.to_owned()).log("request failed", &error.to_string());
-                Response::error("this alert can't be read or saved, so nothing was accepted", 500)
+                Response::error(NOT_SAVED, 500)
             }
         }
     }
@@ -253,9 +272,18 @@ struct CloudflareHost<'a> {
     /// Who answers in this request, as the earlier messages will show it.
     who: String,
     chats: OnceCell<BTreeMap<String, i64>>,
+    /// Whether this event has changed the storage already.
+    changed: Cell<bool>,
 }
 
 impl CloudflareHost<'_> {
+    /// The storage, to change something in it.
+    fn changing(&self) -> Result<&Storage> {
+        refusing(&self.key)?;
+        self.changed.set(true);
+        Ok(&self.storage)
+    }
+
     async fn saved(&self) -> Result<Option<Saved>> {
         // storage
         let Some(numbers) = self.storage.get::<Vec<u64>>("alert").await? else {
@@ -363,8 +391,11 @@ impl CloudflareHost<'_> {
             return Ok(Some(false));
         };
         let message = write_message(chat, message_id, place.step);
-        // storage
-        if self.storage.put(&message_key(place), message).await.is_err() {
+        let saved = match self.changing() {
+            Ok(storage) => storage.put(&message_key(place), message).await, // storage
+            Err(error) => Err(error),
+        };
+        if saved.is_err() {
             // It was sent, and trying again would send it twice. It only won't show who answered.
             self.log("message not saved", "");
         }
@@ -392,7 +423,8 @@ impl CloudflareHost<'_> {
             if answer.is_some_and(|answer| taken(200, &answer).is_some()) {
                 told.push(name.clone());
                 // After each one, so that a stop doesn't repeat it for those who have it.
-                self.storage.put("told", serde_json::to_string(&told)?).await?; // storage
+                let told = serde_json::to_string(&told)?;
+                self.changing()?.put("told", told).await?; // storage
             }
         }
         let missing = names.iter().filter(|name| !chats.contains_key(*name)).count();
@@ -434,7 +466,7 @@ impl CloudflareHost<'_> {
                 let step = last.place.step.saturating_add(1);
                 let next = self.button(Place { round, step }, next.answer)?;
                 let answer = serde_json::to_string(&(&who, next.write()))?;
-                self.storage.put("answer", answer).await?; // storage
+                self.changing()?.put("answer", answer).await?; // storage
             }
             _ => {
                 self.storage.delete("answer").await?; // storage
@@ -551,7 +583,7 @@ impl Host for CloudflareHost<'_> {
             keep("told", "[]")?;
         }
         // One call, so all of it is stored or nothing is (SEND-5).
-        self.storage.put_multiple_raw(changes).await?; // storage
+        self.changing()?.put_multiple_raw(changes).await?; // storage
         if cfg!(feature = "test-faults") && self.key.starts_with("damaged-") && saved.alert.sent {
             self.storage.put("alert", [0]).await?; // storage
         }
@@ -577,7 +609,7 @@ impl Host for CloudflareHost<'_> {
         };
         let name = line_key(saved.lines);
         saved.lines = saved.lines.saturating_add(1);
-        self.storage
+        self.changing()?
             .put_multiple_raw(changes([("alert".to_owned(), saved.write()), (name, line.write())])?)
             .await // storage
     }
@@ -585,7 +617,7 @@ impl Host for CloudflareHost<'_> {
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<()> {
         // Not synced: another request could run during that wait, before the alert is saved. Cloudflare keeps
         // the order of changes, and holds back every answer and message until they are stored.
-        self.storage.put(&timer_key(timer), due_ms).await // storage
+        self.changing()?.put(&timer_key(timer), due_ms).await // storage
     }
 
     async fn remove_timer(&self, timer: Timer) -> Result<()> {
@@ -612,13 +644,14 @@ impl Host for CloudflareHost<'_> {
 
     async fn wake_by(&self, at_ms: u64) -> Result<()> {
         if cfg!(feature = "test-faults") && self.key.starts_with("lost-") {
-            return Ok(());
+            return refusing(&self.key);
         }
         let set = self.storage.get_alarm().await?.and_then(|set| u64::try_from(set).ok()); // storage
         let now_ms = self.now_ms();
-        if let Some(at_ms) = alarm_at(set, at_ms, now_ms) {
+        let choose = if self.changed.get() { alarm_at } else { first_alarm_at };
+        if let Some(at_ms) = choose(set, at_ms, now_ms) {
             let wait = Duration::from_millis(at_ms.saturating_sub(now_ms));
-            self.storage.set_alarm(wait).await?; // storage
+            self.changing()?.set_alarm(wait).await?; // storage
         }
         Ok(())
     }
@@ -674,7 +707,7 @@ impl Host for CloudflareHost<'_> {
         // storage
         if let Some(mut saved) = self.saved().await? {
             saved.last_message_until_ms = None;
-            self.storage.put("alert", saved.write()).await?; // storage
+            self.changing()?.put("alert", saved.write()).await?; // storage
         }
         Ok(())
     }

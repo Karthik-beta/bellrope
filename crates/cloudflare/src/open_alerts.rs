@@ -4,7 +4,7 @@
 //! It holds keys and times only. An entry that is out of date wakes its alert too early, and that changes
 //! nothing except the entry.
 
-use crate::engine_object::{number, post};
+use crate::engine_object::{number, post, refusing};
 use crate::log;
 use crate::saved::Listed;
 use std::time::Duration;
@@ -90,6 +90,7 @@ impl OpenAlerts {
             if cfg!(feature = "test-faults") && open && key.starts_with("open:unchecked-") {
                 return Err(Error::JsError("deliberate failure of the check".into()));
             }
+            refusing(&key)?;
             if due_ms.saturating_add(GRACE_MS) <= now_ms {
                 late.push((due_ms, key, listed.version));
             }

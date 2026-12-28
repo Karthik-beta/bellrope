@@ -35,6 +35,13 @@ pub fn alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
     }
 }
 
+/// The time to set the alarm to in a run that has changed nothing yet. It sets even the same time again, because the
+/// run may send only after a change that was stored (KEEP-8).
+#[must_use]
+pub fn first_alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
+    alarm_at(set_ms, at_ms, now_ms).or_else(|| alarm_at(None, set_ms?, now_ms))
+}
+
 /// Whether another run still sends messages. A second one would send the same again. `alive_ms` is its last sign of
 /// life, or zero. A run that Cloudflare stopped gives none, so it doesn't block the alert for longer than this.
 #[must_use]
@@ -72,7 +79,8 @@ pub trait Host {
     async fn remove_timer(&self, timer: Timer) -> Result<(), Self::Error>;
     /// Every timer that is waiting, and when it fires.
     async fn timers(&self) -> Result<Vec<(u64, Timer)>, Self::Error>;
-    /// Makes sure that [`wake`] runs at this time or earlier.
+    /// Makes sure that [`wake`] runs at this time or earlier. Fails while the store refuses changes, unless this run
+    /// has stored one already.
     async fn wake_by(&self, at_ms: u64) -> Result<(), Self::Error>;
     /// Tells the list of open alerts when this one has something to do. `None` takes it off the list (KEEP-2).
     async fn list_open(&self, due_ms: Option<u64>) -> Result<(), Self::Error>;
@@ -177,8 +185,15 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     let ready = |(_, started_ms, wait_ms): &(Place, u64, u64)| {
         host.now_ms() >= started_ms.saturating_add(RETRY_MS.min(*wait_ms))
     };
-    if let Some((place, ..)) = waiting.filter(ready) {
+    if let Some((place, started_ms, wait_ms)) = waiting.filter(ready) {
         left -= 1;
+        let now_ms = host.now_ms();
+        // After the last try, the wait starts again or the step ends.
+        let next_ms = next_try(started_ms, wait_ms, now_ms).unwrap_or(now_ms.saturating_add(wait_ms));
+        // First, because an alarm is a change too. While the store refuses it, the message would go out at every try,
+        // since nothing could save that it was taken (KEEP-8).
+        // storage
+        host.wake_by(next_ms).await?;
         // others
         if host.contact(place).await == Some(true) {
             allow_time(host, place).await?; // storage
@@ -208,9 +223,15 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         // It can go to as many people as one run can reach, so it gets a run of its own.
         if left < MOST_MESSAGES {
             again = true;
-        // others
-        } else if host.send_last_message().await || host.now_ms() >= until_ms {
-            host.last_message_done().await?; // storage
+        } else {
+            let next_ms = host.now_ms().saturating_add(LAST_MESSAGE_EVERY_MS);
+            // First, for the same reason as above.
+            // storage
+            host.wake_by(next_ms).await?;
+            // others
+            if host.send_last_message().await || host.now_ms() >= until_ms {
+                host.last_message_done().await?; // storage
+            }
         }
     }
     if again {
@@ -281,18 +302,22 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         let again = host.last_message_until().await?; // storage
         let again = again.map(|until_ms| until_ms.min(host.now_ms().saturating_add(LAST_MESSAGE_EVERY_MS)));
         // storage
-        let retry = refused(host).await?.and_then(|(_, started_ms, wait_ms)| {
-            // After 30 seconds, 2 minutes, 8 minutes and so on, because each try costs stored rows.
-            let mut tries = std::iter::successors(Some(RETRY_MS), |after_ms| after_ms.checked_mul(4));
-            let after_ms = tries.find(|after_ms| started_ms.saturating_add(*after_ms) > host.now_ms())?;
-            // The last try comes when the step's time is over.
-            Some(started_ms.saturating_add(after_ms.min(wait_ms)))
-        });
+        let retry = refused(host).await?;
+        let retry = retry.and_then(|(_, started_ms, wait_ms)| next_try(started_ms, wait_ms, host.now_ms()));
         let timers = host.timers().await?.into_iter().map(|(due_ms, _)| due_ms); // storage
         timers.chain(again).chain(retry).min()
     };
     host.list_open(next).await?; // others
     Ok(next)
+}
+
+/// When a refused message is tried again: after 30 seconds, 2 minutes, 8 minutes and so on, because each try costs
+/// stored rows. The last try comes when the step's time is over, and there is none after it.
+fn next_try(started_ms: u64, wait_ms: u64, now_ms: u64) -> Option<u64> {
+    let last_ms = started_ms.saturating_add(wait_ms);
+    std::iter::successors(Some(RETRY_MS), |after_ms| after_ms.checked_mul(4))
+        .map(|after_ms| started_ms.saturating_add(after_ms).min(last_ms))
+        .find(|at_ms| *at_ms > now_ms)
 }
 
 /// Sends the message of the current step, if it is still to be sent. `left` is how many this run may send, and the
@@ -336,18 +361,20 @@ async fn told<H: Host>(host: &H, place: Place, taken: bool) -> Result<(), H::Err
 }
 
 /// Starts the wait of a step again if its message goes out late. Otherwise an outage, or a refusal that lasted, would
-/// leave the person no time to answer.
+/// leave the person no time to answer. Then it sets the alarm for the end of the wait, so this fails while the store
+/// refuses changes, and nothing may be sent (KEEP-8).
 async fn allow_time<H: Host>(host: &H, place: Place) -> Result<(), H::Error> {
     // storage
     let Some((started_ms, wait_ms)) = time_of(host, place).await? else {
         return Ok(());
     };
     let now_ms = host.now_ms();
-    if now_ms.saturating_sub(started_ms) > LOST_MS.min(wait_ms / 2) {
-        host.set_timer(Timer::Step(place), now_ms.saturating_add(wait_ms))
-            .await?; // storage
+    let late = now_ms.saturating_sub(started_ms) > LOST_MS.min(wait_ms / 2);
+    let due_ms = if late { now_ms } else { started_ms }.saturating_add(wait_ms);
+    if late {
+        host.set_timer(Timer::Step(place), due_ms).await?; // storage
     }
-    Ok(())
+    host.wake_by(due_ms).await // storage
 }
 
 /// When the wait of a step started, and how long it is.

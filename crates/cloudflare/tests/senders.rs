@@ -131,7 +131,7 @@ fn a_long_plan_allows_fewer_alerts_so_that_one_sender_never_uses_up_the_day() {
         "a day's share, and what was unused at the start"
     );
     for steps in 1..=120 {
-        let rows = started_in_a_day(steps) * (9 * steps + 70);
+        let rows = started_in_a_day(steps) * (9 * steps + 73);
         assert!(rows < 100_000, "{rows} rows with {steps} steps");
     }
 }

@@ -78,4 +78,5 @@ The answer has `"status":"resolved"`. An alert that already ended as `unanswered
 | 405 | The address doesn't take this kind of request | Use the commands above |
 | 413 | The text is too long | Shorten it. Nothing was saved |
 | 429 | You started too many alerts: 25 at once, then one every 144 seconds, or fewer if the plan has more than 8 steps | Wait as many seconds as the header `Retry-After` says, then send it again |
-| 500 | The alert can't be read or saved, or nobody in the plan is connected. The answer says which | It wasn't accepted. Send it again, and find another way if that fails too |
+| 500 | The alert can't be read or saved, or nobody in the plan is connected. The answer says which. Storage may be full, or Cloudflare's free plan used up until 00:00 UTC | It wasn't accepted. Send it again, and find another way if that fails too. In rare cases it was saved all the same, and people are contacted |
+| Any other, with a page from Cloudflare | Bellrope didn't run, for example because the free plan's daily requests are used up (error 1027) | It wasn't accepted. Find another way, and send it again after 00:00 UTC |
