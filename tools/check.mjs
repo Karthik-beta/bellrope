@@ -402,7 +402,10 @@ function main([mode, flag, group]) {
     const began = Date.now();
     const { failed, log } = start(check, run);
     writeFileSync(join(root, ".logs", `${name}.log`), log);
-    if (!failed) continue;
+    if (!failed) {
+      if (mode === "full") for (const line of log.split("\n")) if (line.startsWith("::notice ")) console.log(line);
+      continue;
+    }
     // shortcut: a test that takes over a minute isn't repeated, so nothing says that it is flaky. Raise this if that hides one.
     const flaky = mode === "full" && check.kind === "test" && Date.now() - began < 60_000 && !start(check, run).failed;
     const failures = failuresOf(
