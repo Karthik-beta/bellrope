@@ -40,6 +40,8 @@ Each step sends one Telegram message to one person: the alert's text, its key, a
 - **Connecting comes first.** Only the owner can make a code for a name in the plan: `POST /invite`, with `Authorization: Bearer OWNER_SECRET` and the name as the body. The person sends the code to the bot within 15 minutes, and gets a test message (TEL-6). A wrong code gets no reply.
 - **Someone who hasn't connected counts as a refusal.** The next person is contacted at once, and the log says which step it was, without the name. If nobody in the plan is connected, a new alert isn't accepted, so that its sender finds another way.
 - **A refused message is tried again while its step waits** (ENG-6): 30 seconds, 2 minutes, 8 minutes and so on after the step started, and once more when its time is over. The history shows the first refusal and the success, and the log shows every try.
+- **Only one run sends at a time.** The alarm and the check each minute can both start one, and a slow Telegram makes a run longer than a minute. The second one looks again after 30 seconds. A run that shows no sign of life for that long counts as stopped.
+- **A message that was on its way when someone answered is still in the history** (ENG-8), after the answer. It changes nothing else.
 - **A message that goes out late still leaves time to answer.** If it is late by more than a minute, or by half the step's wait, the wait starts again. So an outage doesn't use up a step.
 - **A button counts only for people in the plan, and only in its own round** (TEL-2, TEL-3). Anyone else reads that nothing changed.
 - **After an answer, the earlier messages of the round show who it was** (TEL-5). Each is changed once. If Telegram refuses, that message keeps its buttons, and the answer still counts.

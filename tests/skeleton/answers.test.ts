@@ -204,6 +204,28 @@ test("no answer from Telegram within ten seconds counts as a refusal", async () 
   await call("POST", "silent/resolve");
 });
 
+test("the check doesn't repeat a message that is still on its way, and the history has its result", async () => {
+  const sent = () => telegram.ignored.filter((said) => said.includes("Alert slow")).length;
+  telegram.silent.add(alex);
+  try {
+    await call("POST", "slow");
+    await until("the message", () => sent() || undefined);
+    // Late enough for the check to wake it.
+    await sleep(1_500);
+    assert.equal((await fetch(`${address()}/__scheduled?cron=*+*+*+*+*`)).status, 200);
+    await printed(/"alert_id":"slow","event":"check","step":"woken late"/);
+    assert.equal(sent(), 1);
+    await call("POST", "slow/resolve");
+    const history = await until("the result", async () => {
+      const all = events(await call("GET", "slow"));
+      return all.length > 3 ? all : undefined;
+    });
+    assert.deepEqual(history, ["opened 0", "refused 0", "resolved 1", "refused 1"]);
+  } finally {
+    telegram.silent.delete(alex);
+  }
+});
+
 test("a plan repeats, and an acknowledged alert comes back until it is resolved", async () => {
   await restart(plan("step alex 10s", "repeat 2", "return after 10s"));
   await call("POST", "loop");

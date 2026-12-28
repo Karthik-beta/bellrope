@@ -35,6 +35,13 @@ pub fn alarm_at(set_ms: Option<u64>, at_ms: u64, now_ms: u64) -> Option<u64> {
     }
 }
 
+/// Whether another run still sends messages. A second one would send the same again. `alive_ms` is its last sign of
+/// life, or zero. A run that Cloudflare stopped gives none, so it doesn't block the alert for longer than this.
+#[must_use]
+pub fn busy(alive_ms: u64, now_ms: u64) -> bool {
+    now_ms < alive_ms.saturating_add(RETRY_MS)
+}
+
 /// The most messages in one run. Cloudflare's free plan allows 50 requests in each, and a few are needed for the rest.
 pub const MOST_MESSAGES: u32 = 40;
 
@@ -55,6 +62,8 @@ pub trait Host {
     /// becomes unanswered, the same change notes that the last message is due, for [`LAST_MESSAGE_FOR_MS`] from now (PLAN-5).
     /// Any other change notes that none is due.
     async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<(), Self::Error>;
+    /// Adds a line to the history of a saved alert, and changes nothing else.
+    async fn note(&self, entry: Entry, at: Place) -> Result<(), Self::Error>;
     /// Adds a timer. The same timer set again moves.
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Self::Error>;
     /// Removes a timer that was handled.
@@ -167,7 +176,7 @@ pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
         left -= 1;
         if host.contact(place).await {
             allow_time(host, place).await?;
-            handle(host, None, Event::Taken(place)).await?;
+            told(host, place, true).await?;
         }
     }
     loop {
@@ -284,15 +293,29 @@ async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
         };
         left -= 1;
         allow_time(host, place).await?;
-        let event = if host.contact(place).await {
-            Event::Taken(place)
-        } else {
-            let now_ms = host.now_ms();
-            Event::Refused { place, now_ms }
-        };
-        handle(host, None, event).await?;
+        let taken = host.contact(place).await;
+        told(host, place, taken).await?;
     }
     Ok(left)
+}
+
+/// Handles what the channel said about a message. If someone answered while it was on its way, only the history
+/// changes, because every attempt is in it (ENG-8).
+async fn told<H: Host>(host: &H, place: Place, taken: bool) -> Result<(), H::Error> {
+    let Some((alert, _)) = host.load().await? else {
+        return Ok(());
+    };
+    if alert.status != Status::Open || alert.place != place {
+        let entry = if taken { Entry::Taken } else { Entry::Refused };
+        return host.note(entry, place).await;
+    }
+    let now_ms = host.now_ms();
+    let event = if taken {
+        Event::Taken(place)
+    } else {
+        Event::Refused { place, now_ms }
+    };
+    handle(host, None, event).await.map(|_| ())
 }
 
 /// Starts the wait of a step again if its message goes out late. Otherwise an outage, or a refusal that lasted, would
