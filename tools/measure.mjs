@@ -15,7 +15,8 @@ const DAY = 100_000;
 /** Counted by hand in the adapter's code. The first run wrote 33 rows for each alert, and this says 45. That is on the
  * safe side: it can only refuse a run too early. It assumes that no message is taken, so the last is tried for an hour. */
 const ROWS = { start: 1, step: 9, resolve: 4, lastMessage: 30 };
-/** How many alerts one sender may start at once, from STARTS_A_DAY in senders.rs. */
+/** How many alerts one sender may start at once, from STARTS_A_DAY in senders.rs. A plan with more than 13 steps
+ * allows fewer. */
 const STARTS_AT_ONCE = 25;
 /** A sender that has to wait longer than this for one request stops. */
 const LONGEST_WAIT_MS = 15 * MINUTE_MS;

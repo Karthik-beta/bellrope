@@ -7,11 +7,15 @@ pub const SECRET_LENGTH: usize = 32;
 const TEXT_LENGTH: usize = 3_000;
 /// No text within [`TEXT_LENGTH`] has more bytes, so nobody has to read further.
 pub const TEXT_BYTES: usize = 3 * TEXT_LENGTH;
-/// How many alerts one sender may start in a day of steady sending. An hour's share may come at once.
-///
-/// One alert with three steps wrote 33 of the free plan's 100,000 stored rows a day (`docs/engine.md`).
-/// shortcut: enough for plans with up to about 14 steps, repeats included. Longer ones need a lower limit.
+/// The most alerts that one sender may start in a day of steady sending. An hour's share may come at once.
 const STARTS_A_DAY: u64 = 600;
+/// The stored rows that one sender's alerts may write in a day. The free plan allows 100,000, and the hour's share
+/// comes on top of this.
+const ROWS_A_DAY: u64 = 90_000;
+/// The most stored rows that a step writes, and what an alert writes besides its steps. Counted in the code. The
+/// alerts that were measured wrote about a quarter less (`docs/engine.md`).
+const STEP_ROWS: u64 = 9;
+const OTHER_ROWS: u64 = 31;
 const DAY_MS: u64 = 24 * 60 * 60_000;
 
 /// A sender, and one of its secrets.
@@ -126,13 +130,16 @@ pub struct Allowance {
 }
 
 impl Allowance {
-    /// Counts one start.
+    /// Counts one start. `steps` is how many steps the plan has, with every repeat: a long plan writes more, so it
+    /// allows fewer alerts.
     ///
     /// # Errors
     ///
     /// Returns how many milliseconds to wait if there is none left. That try isn't counted.
-    pub fn take(&mut self, now_ms: u64) -> Result<(), u64> {
-        let full_ms = self.full_ms.max(now_ms).saturating_add(DAY_MS / STARTS_A_DAY);
+    pub fn take(&mut self, now_ms: u64, steps: usize) -> Result<(), u64> {
+        let rows = (steps as u64).saturating_mul(STEP_ROWS).saturating_add(OTHER_ROWS);
+        let starts = (ROWS_A_DAY / rows).clamp(24, STARTS_A_DAY);
+        let full_ms = self.full_ms.max(now_ms).saturating_add(DAY_MS / starts);
         let wait_ms = full_ms.saturating_sub(now_ms).saturating_sub(DAY_MS / 24);
         if wait_ms > 0 {
             return Err(wait_ms);
