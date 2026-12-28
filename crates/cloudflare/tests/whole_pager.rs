@@ -965,6 +965,24 @@ fn the_whole_pager_keeps_its_promises_4() {
     part(3);
 }
 
+/// The owner lists and removes people (TEL-7). A code that waits for a removed person stops working.
+#[test]
+fn the_owner_lists_and_removes_people() {
+    let cloud = Cloud::new(1);
+    connect(&cloud);
+    let ask = |path, body: &str| cloud.people(path, body.into(), [9; 16]);
+    let chats = || ask("/chats", r#"["alex","sam","lee"]"#);
+    assert_eq!(ask("/people", ""), (200, r#"["alex","kim","sam"]"#.into()));
+    assert_eq!(chats(), (200, r#"{"alex":101,"sam":102}"#.into()));
+    let (_, code) = ask("/invite", "sam");
+    assert_eq!(ask("/remove", "sam"), (200, "removed".into()));
+    assert_eq!(ask("/remove", "sam").0, 404);
+    assert_eq!(ask("/people", ""), (200, r#"["alex","kim"]"#.into()));
+    assert_eq!(chats(), (200, r#"{"alex":101}"#.into()));
+    let text = format!(r#"{{"message":{{"chat":{{"id":102,"type":"private"}},"from":{{"id":102}},"text":"{code}"}}}}"#);
+    assert_eq!(ask("/connect", &text).0, 404);
+}
+
 /// Shows what happens with one seed, from `BELLROPE_SEED`.
 #[test]
 fn one_seed_gives_one_result() {
