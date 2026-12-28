@@ -101,8 +101,8 @@ export const PLANTED = [
   {
     bug: "F-17: an alarm that failed sets no other",
     file: "crates/cloudflare/src/alert.rs",
-    find: "Some(retry_at(self).await) // storage",
-    put: "{ let _ = retry_at(self).await; None }",
+    find: "                })\n            }\n        };\n        if let Some(due_ms)",
+    put: "                })\n                .filter(|_| false)\n            }\n        };\n        if let Some(due_ms)",
   },
   {
     bug: "SEND-6: a sender's count is not saved",
