@@ -103,6 +103,8 @@ pub struct Object {
     stopped: Cell<bool>,
     /// How often one of its tasks ran.
     turns: Cell<u64>,
+    /// How many waits lasted so long that a second run can have started meanwhile (ENG-5).
+    slow: Cell<usize>,
     /// The last outage in which one of its changes was refused.
     outage: Cell<u64>,
     /// How many things went wrong that may repeat a message (ENG-5).
@@ -134,7 +136,7 @@ pub struct Cloud {
     /// The number of the outage that lasts now, in which every change is refused (KEEP-8). Zero if there is none.
     pub outage: Cell<u64>,
     /// What left during it: the alert, the chat, and the round and step.
-    left: RefCell<BTreeSet<String>>,
+    left: RefCell<BTreeMap<String, usize>>,
     /// The text of the plan that is deployed.
     pub plan: RefCell<String>,
     pub messages: RefCell<Vec<Message>>,
@@ -639,7 +641,11 @@ impl Cloud {
         });
         let text = body["text"].as_str().unwrap().to_owned();
         let chat = body["chat_id"].as_i64().unwrap();
-        if self.outage.get() > 0 && !self.left.borrow_mut().insert(format!("{key} {chat} {place:?}")) {
+        let mut left = self.left.borrow_mut();
+        let left = left.entry(format!("{key} {chat} {place:?}")).or_default();
+        *left += usize::from(self.outage.get() > 0);
+        // A run that waited since before the outage can still send once.
+        if *left > 1 + self.object(key).slow.get() {
             let why = format!("{key}: a message to {chat} leaves twice while storage refuses every change (KEEP-8)");
             self.wrong.borrow_mut().push(why);
         }
@@ -729,6 +735,7 @@ impl Part {
             self.cloud.overlaps.borrow_mut().insert((self.what, wait));
         }
         if self.cloud.now_ms.get() - began_ms >= SILENT_MS - 5_000 {
+            self.object.slow.set(self.object.slow.get() + 1);
             self.object.excuses.set(self.object.excuses.get() + 1);
         }
         answer

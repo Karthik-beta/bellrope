@@ -418,7 +418,8 @@ impl Story {
 
     fn last_message(&mut self, message: &Message, text: &str, blind: bool) -> Result<(), String> {
         let round = self.newest;
-        that(!self.answered.contains(&round), || {
+        // If the list of people can't be read, a newer round can pass without anyone seeing it.
+        that(blind || !self.answered.contains(&round), || {
             format!("round {round}: the last message says that nobody answered, but somebody did (PLAN-5)")
         })?;
         that(blind || self.reached(round, None), || {
@@ -678,7 +679,13 @@ impl Run {
             cloud.rest(key);
         }
         cloud.run_until(cloud.now_ms.get() + 31 * 24 * 60 * MINUTE + self.back_ms);
-        for (key, (status, ..)) in look(cloud, keys) {
+        let mut gone = BTreeSet::new();
+        for (key, (status, round, _)) in look(cloud, keys) {
+            // It was saved, but its sender was never told so, and its alarm failed until Cloudflare gave up.
+            if status == "open" && !self.accepted(&key, round) {
+                continue;
+            }
+            gone.insert(key.clone());
             that(status == "404", || format!("{key}: it is still {status} after 31 days"))?;
             ask(cloud, "website", &key, Some("much later".into()));
         }
@@ -687,7 +694,7 @@ impl Run {
             .messages
             .borrow()
             .iter()
-            .filter(|old| !old.text.starts_with("much later"))
+            .filter(|old| gone.contains(&old.key) && !old.text.starts_with("much later"))
             .cloned()
             .collect();
         for message in old {
@@ -696,7 +703,7 @@ impl Run {
             }
         }
         cloud.run_until(cloud.now_ms.get() + 5_000);
-        for (key, (status, ..)) in look(cloud, keys) {
+        for (key, (status, ..)) in look(cloud, &gone) {
             that(status == "open" || status == "404", || {
                 format!("{key}: an old button made it {status}")
             })?;
