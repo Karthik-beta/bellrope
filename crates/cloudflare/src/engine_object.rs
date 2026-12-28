@@ -457,7 +457,14 @@ impl Host for CloudflareHost<'_> {
         if cfg!(feature = "test-faults") && self.key.starts_with("damaged-") && saved.alert.sent {
             self.storage.put("alert", [0]).await?;
         }
-        self.storage.sync().await
+        self.storage.sync().await?;
+        if cfg!(feature = "test-faults") && self.key.starts_with("repeat-") && entry == Entry::TimedOut && at.step == 0
+        {
+            // A plain message, because Wrangler 4.177.0 crashes on Windows when it prints an error
+            // whose stack has a WebAssembly frame.
+            return Err(Error::JsError("deliberate failure after saving".into()));
+        }
+        Ok(())
     }
 
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<()> {

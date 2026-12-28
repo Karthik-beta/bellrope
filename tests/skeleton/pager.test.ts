@@ -87,6 +87,17 @@ test("an alert survives a forced restart, reaches every step, and ends with one 
   assert.deepEqual(sent("normal").map(isLast), [false, false, true, true]);
 });
 
+test("an alarm that is repeated after a failure does nothing twice", async () => {
+  // For this key, the run that ends the first step fails once, just after it saved the alert.
+  await call("POST", "repeat-1");
+  const state = await until("repeat-1", ended);
+  assert.match(output(), /"alert_id":"repeat-1","event":"pager","step":"alarm failed","error":".*after saving/);
+  assert.deepEqual(events(state), ["opened 0", "taken 0", "timed out 0", "taken 1", "timed out 1"]);
+  for (let tries = 0; tries < 20 && sent("repeat-1").length < 4; tries += 1) await sleep(250);
+  assert.deepEqual(chats("repeat-1"), [alex, sam, alex, sam]);
+  assert.deepEqual(sent("repeat-1").map(isLast), [false, false, true, true]);
+});
+
 test("a refused message leads to the next step at once", async () => {
   telegram.refusing.add(alex);
   await call("POST", "refused");

@@ -1,8 +1,10 @@
 // One deliberately broken example for every rule (CHK-6). Each must be rejected, for the right reason.
 
 const CORE = "crates/core/src/lib.rs";
-const ADAPTER = "crates/cloudflare/src/journey.rs";
-const LOGIC = "count.saturating_add(1)";
+const ENGINE = "crates/core/src/engine.rs";
+const ADAPTER = "crates/cloudflare/src/pager.rs";
+const DECIDE = "/// Decides what follows from an event.";
+const SAME = "    left.round == right.round && left.step == right.step";
 
 /**
  * `add` goes at the end of the file, or every `find` is replaced by `put`. `message` commits the change with that message.
@@ -160,11 +162,11 @@ export const CASES = [
   {
     rule: "CHT-4 changed contract and an empty description",
     check: "honesty",
-    file: CORE,
-    find: "next <= limit,",
-    put: "",
+    file: ENGINE,
+    find: "actions@ == in_order(*self),",
+    put: "true,",
     env: { PR_BODY: "" },
-    expect: /contract of `next_count` changed/,
+    expect: /contract of `actions` changed/,
   },
   {
     rule: "CI-2 unpinned action",
@@ -241,10 +243,10 @@ export const CASES = [
   {
     rule: "CHK-3 failing test",
     check: "unit",
-    file: CORE,
-    find: "count: 0, counted: false };",
-    put: "count: 1, counted: false };",
-    expect: /a_new_alert_gets_its_timer|FAIL/,
+    file: ENGINE,
+    find: "status, place, sent: false,",
+    put: "status, place, sent: true,",
+    expect: /a_new_alert_is_saved_after_its_timer|FAIL/,
   },
   {
     rule: "TST-5 flaky test",
@@ -257,9 +259,9 @@ export const CASES = [
     rule: "PRF-7 bug that a replay catches",
     check: "unit",
     file: ADAPTER,
-    find: "host.remove_timer(&due).await?;",
-    put: "let _ = host.remove_timer(&due).await;",
-    expect: /FAIL.*steps_match_the_model/,
+    find: "host.save(alert, plan, entry, at).await?;",
+    put: "let _ = host.save(alert, plan, entry, at).await;",
+    expect: /FAIL.*histories_match_the_engine_model/,
   },
   {
     rule: "ARC-1 clock in the core",
@@ -366,32 +368,32 @@ export const CASES = [
   {
     rule: "PRF-1 wrong body",
     check: "proof",
-    file: CORE,
-    find: LOGIC,
-    put: "count.saturating_add(2)",
+    file: ENGINE,
+    find: "round.saturating_add(1), Some(timer)",
+    put: "round.saturating_add(2), Some(timer)",
     expect: /postcondition not satisfied/,
   },
   {
     rule: "PRF-2 assume",
     check: "proof",
-    file: CORE,
-    find: `        ${LOGIC}`,
-    put: `        proof { assume(false); }\n        ${LOGIC}`,
+    file: ENGINE,
+    find: SAME,
+    put: `    proof { assume(false); }\n${SAME}`,
     expect: /PRF-3|not allowed/,
   },
   {
     // The scan for shortcuts misses this one, so only Verus's own flag rejects it.
     rule: "PRF-2 hidden shortcut",
     check: "proof",
-    file: CORE,
-    find: "/// Returns the next count",
-    put: "#[cfg_attr(all(), verifier::external_body)]\n/// Returns the next count",
+    file: ENGINE,
+    find: DECIDE,
+    put: `#[cfg_attr(all(), verifier::external_body)]\n${DECIDE}`,
     expect: /external_body.*no-cheating|no-cheating.*external_body/,
   },
   {
     rule: "PRF-3 axiom",
     check: "proof",
-    file: CORE,
+    file: ENGINE,
     find: "} // verus!",
     put: "axiom fn trust_me() ensures false;\n} // verus!",
     expect: /states an axiom/,
@@ -399,7 +401,7 @@ export const CASES = [
   {
     rule: "PRF-3 meaningless specification",
     check: "proof",
-    file: CORE,
+    file: ENGINE,
     find: "} // verus!",
     put: "uninterp spec fn magic() -> bool;\n} // verus!",
     expect: /without a meaning/,
@@ -408,9 +410,9 @@ export const CASES = [
   {
     rule: "PRF-3 verifier attribute",
     check: "proof",
-    file: CORE,
-    find: "/// Returns the next count",
-    put: "#[verifier::external_body]\n/// Returns the next count",
+    file: ENGINE,
+    find: DECIDE,
+    put: `#[verifier::external_body]\n${DECIDE}`,
     expect: /changes how Verus treats/,
   },
   {
@@ -425,17 +427,9 @@ export const CASES = [
     rule: "PRF-5 lost proof",
     check: "proof",
     file: "budgets.json",
-    find: '"minimumVerified": 70',
-    put: '"minimumVerified": 71',
+    find: '"minimumVerified": 47',
+    put: '"minimumVerified": 48',
     expect: /fewer than/,
-  },
-  {
-    rule: "PRF-6 wrong model",
-    check: "model",
-    file: "spec/alert.qnt",
-    find: "counted' = saved,\n    timer' = timer,",
-    put: "counted' = false,\n    timer' = timer,",
-    expect: /violation|FAILED|failed/,
   },
   {
     rule: "PRF-6 wrong engine model",
@@ -448,9 +442,9 @@ export const CASES = [
   {
     rule: "SKL-1 open endpoint",
     check: "journey",
-    file: "crates/cloudflare/src/cloudflare.rs",
-    find: "if secret.is_empty() || !same_secret",
-    put: "if secret.is_empty() && !same_secret",
+    file: "crates/cloudflare/src/sender_object.rs",
+    find: ".unwrap_or_default()) else {",
+    put: ".unwrap_or_default()).or(senders.first()) else {",
     expect: /401/,
   },
   {
@@ -459,7 +453,7 @@ export const CASES = [
     file: ADAPTER,
     add: "/// Nothing tests this.\n#[must_use]\npub fn untested(a: u8) -> bool {\n    a > 3\n}",
     // One bug that a test catches, and the one that nothing tests. The check itself tries them all.
-    env: { BELLROPE_MUTANTS: "next_count|untested" },
+    env: { BELLROPE_MUTANTS: "replace same ->|untested" },
     expect: /No test notices: .*untested/,
   },
 ];

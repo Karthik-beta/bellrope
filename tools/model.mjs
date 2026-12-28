@@ -1,11 +1,10 @@
-// Checks the Quint models: types, their tests, random histories, and every reachable state (PRF-6).
+// Checks the Quint model: types, their tests, random histories, and every reachable state (PRF-6).
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { isMain, report, root } from "./lib.mjs";
 
-const SPEC = "spec/alert.qnt";
-const ENGINE = "spec/engine.qnt";
+const SPEC = "spec/engine.qnt";
 const INVARIANT = "--invariant=safe";
 const windows = process.platform === "win32";
 
@@ -38,15 +37,10 @@ if (isMain(import.meta.url)) {
   const env = { ...process.env, ...quintEnvironment() };
   const steps = [
     ["typecheck", SPEC],
-    ["test", SPEC],
-    ["run", SPEC, INVARIANT, "--max-samples=10000"],
-    // Ten steps are more than enough: the model has five reachable states.
-    ["verify", SPEC, INVARIANT, "--max-steps=10"],
-    ["typecheck", ENGINE],
-    ["test", ENGINE, "--main=examples"],
-    ["run", ENGINE, "--main=large", INVARIANT, "--max-samples=20000", "--max-steps=25"],
+    ["test", SPEC, "--main=examples"],
+    ["run", SPEC, "--main=large", INVARIANT, "--max-samples=20000", "--max-steps=25"],
     // TLC visits every state of the small size, without a limit on steps.
-    ["verify", ENGINE, "--main=small", INVARIANT, "--backend=tlc"],
+    ["verify", SPEC, "--main=small", INVARIANT, "--backend=tlc"],
   ];
   const quint = join(root, "node_modules", "@informalsystems", "quint", "dist", "src", "cli.js");
   for (const step of steps) {

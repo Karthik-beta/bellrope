@@ -5,11 +5,11 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | Folder | Purpose |
 | --- | --- |
 | `crates/core/` | Pure Rust with proofs, and no input or output |
-| `crates/cloudflare/` | The only crate that touches Cloudflare. Its `journey` module holds the steps, and also runs in memory |
-| `spec/` | Quint models of the protocol |
-| `tests/agents/` | Tests whether an agent can use the skeleton with nothing but its guide |
+| `crates/cloudflare/` | The only crate that touches Cloudflare. Its `pager` module holds the steps, and also runs in memory |
+| `spec/` | A Quint model of the protocol |
+| `tests/agents/` | Tests whether an agent can send an alert with nothing but its guide |
 | `tests/gates/` | Deliberately broken examples that every check must reject |
-| `tests/skeleton/` | The journey of one fake alert from end to end, in Cloudflare's local runtime |
+| `tests/skeleton/` | Made-up alerts from end to end, in Cloudflare's local runtime with a pretend Telegram |
 | `fuzz/` | Fuzzing targets, run each night. A workspace of its own, because it needs a nightly compiler |
 | `tools/` | Small scripts used by the tasks in `mise.toml` |
 | `docs/` | Requirements, status and other documents. Copied to the wiki after each merge |

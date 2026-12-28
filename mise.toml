@@ -70,7 +70,7 @@ description = "Build the files of a release, without publishing them"
 run = "node tools/release.mjs"
 
 [tasks.trial]
-description = "Ask an agent to use the skeleton from its guide: mise run trial -- COMMAND"
+description = "Ask an agent to send an alert with nothing but the guide: mise run trial -- COMMAND"
 run = "node tests/agents/trial.ts"
 
 [tasks.plan]
@@ -78,7 +78,7 @@ description = "Check a plan file: mise run plan -- FILE"
 run = "cargo run --quiet --locked --package bellrope-cloudflare --bin plan --"
 
 [tasks.deploy]
-description = "Check the plan, and deploy the skeleton with it to Cloudflare"
+description = "Check the plan, and deploy the Worker with it to Cloudflare"
 run = "node tools/worker.mjs deploy"
 
 [tasks.rollback]
@@ -86,7 +86,7 @@ description = "Return to the previous deployed version"
 run = "node tools/worker.mjs rollback"
 
 [tasks.destroy]
-description = "Remove the skeleton and its storage from Cloudflare"
+description = "Remove the Worker and its storage from Cloudflare"
 run = "node tools/worker.mjs destroy"
 
 [tasks.measure]

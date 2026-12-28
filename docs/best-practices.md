@@ -13,8 +13,8 @@ Answers for the passing level of the [OpenSSF Best Practices](https://www.bestpr
 | `floss_license` | Met | MIT or Apache 2.0 |
 | `floss_license_osi` | Met | Both licences are approved by the Open Source Initiative |
 | `license_location` | Met | [LICENSE-MIT](../LICENSE-MIT) and [LICENSE-APACHE](../LICENSE-APACHE) |
-| `documentation_basics` | Met | [How to send an alert to the skeleton](guides/skeleton.md), and [recipes](guides/recipes.md) for contributors |
-| `documentation_interface` | Met | [The skeleton's requests and answers](guides/skeleton.md) |
+| `documentation_basics` | Met | [How to send an alert](guides/alerts.md), and [recipes](guides/recipes.md) for contributors |
+| `documentation_interface` | Met | [The requests and answers](guides/alerts.md) |
 | `sites_https` | Met | GitHub serves everything over HTTPS |
 | `discussion` | Met | GitHub issues. Discussions wait for the maintainer to turn them on (COM-2) |
 | `english` | Met | All documents are in English |
@@ -39,7 +39,7 @@ Answers for the passing level of the [OpenSSF Best Practices](https://www.bestpr
 | `build` | Met | `mise run setup`, then `mise run check` |
 | `build_common_tools` | Met | Cargo and pnpm |
 | `build_floss_tools` | Met | Every tool in [mise.toml](../mise.toml) is open source |
-| `test` | Met | Tests for the core, the adapter, the model and the whole journey |
+| `test` | Met | Tests for the core, the adapter, the model and the whole Worker |
 | `test_invocation` | Met | `mise run check` |
 | `test_most` | Met | The check fails when less than 80% of the core's lines run (BDG-4) |
 | `test_continuous_integration` | Met | CI runs on every pull request |

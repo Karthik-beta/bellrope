@@ -51,12 +51,12 @@ test("a change runs only the groups it can affect", () => {
   assert.deepEqual(extra("docs/status.md", "PROOFS.md"), []);
   assert.deepEqual(groupsOf(checksFor(["docs/status.md"])), ["documents"]);
   assert.deepEqual(extra(".github/ISSUE_TEMPLATE/bug.md"), ["ci-security"]);
-  assert.deepEqual(extra("docs/guides/skeleton.md"), ["journey"]);
+  assert.deepEqual(extra("docs/guides/alerts.md"), ["journey"]);
   assert.ok(extra(".claude/skills/navigation/.lsp.json").includes("journey"));
   assert.deepEqual(extra("rustfmt.toml"), ["format", "gates"]);
-  assert.deepEqual(extra("spec/alert.qnt"), ["unit", "model", "gates"]);
+  assert.deepEqual(extra("spec/engine.qnt"), ["unit", "model", "gates"]);
   assert.deepEqual(extra("budgets.json"), ["coverage", "crate-policy", "fuzz-policy", "supply", "gates", "proof"]);
-  const adapter = extra("crates/cloudflare/src/journey.rs");
+  const adapter = extra("crates/cloudflare/src/pager.rs");
   for (const name of ["lint", "unit", "wasm-lint", "journey", "mutants", "gates"])
     assert.ok(adapter.includes(name), name);
   for (const name of ["proof", "coverage", "model", "types"]) assert.ok(!adapter.includes(name), name);
@@ -107,7 +107,7 @@ test("the jobs of CI run every check, and every part, exactly once", () => {
 });
 
 test("a job leaves out only what the change can't affect", () => {
-  const names = checksIn("rust", checksFor(["spec/alert.qnt"])).map((check) => check.name);
+  const names = checksIn("rust", checksFor(["spec/engine.qnt"])).map((check) => check.name);
   assert.deepEqual(names, ["packages", "unit"]);
 });
 
@@ -291,7 +291,7 @@ test("shortcuts in proofs are found", () => {
     "assume(false);",
   ];
   for (const line of bad) assert.equal(shortcuts("lib.rs", line).length, 1, line);
-  assert.deepEqual(shortcuts("lib.rs", "// assume(false)\nensures next <= limit,"), []);
+  assert.deepEqual(shortcuts("lib.rs", "// assume(false)\nensures x < y,"), []);
 });
 
 test("a proof over budget and a lost proof are found", () => {
@@ -305,11 +305,9 @@ test("a proof over budget and a lost proof are found", () => {
 });
 
 test("mutation testing sees the core as ordinary Rust", () => {
-  const plain = withoutProofs(read("crates/core/src/lib.rs"));
-  assert.match(plain, /pub fn next_count\(count: u32, limit: u32\) -> u32\n\{/);
-  assert.doesNotMatch(plain, /verus!|ensures|==>|spec fn/);
   const engine = withoutProofs(read("crates/core/src/engine.rs"));
   assert.match(engine, /pub fn actions\(&self\) -> Vec<Action>\n {4}\{/);
+  assert.match(engine, /^fn same\(left: Place, right: Place\) -> bool\n\{/m);
   assert.doesNotMatch(engine, /verus!|ensures|==>|spec fn|assert\(/);
 });
 
@@ -324,15 +322,17 @@ test("a removed or skipped test needs a reason", () => {
 });
 
 test("protected paths and changed contracts must be named", () => {
-  assert.deepEqual(protectedIn(["tools/x.mjs", "README.md", "spec/alert.qnt"]), ["spec/", "tools/"]);
+  assert.deepEqual(protectedIn(["tools/x.mjs", "README.md", "spec/engine.qnt"]), ["spec/", "tools/"]);
   assert.deepEqual(protectedIn(["pnpm-workspace.yaml"]), ["pnpm-workspace.yaml"]);
-  const core = read("crates/core/src/lib.rs");
-  assert.deepEqual(changedContracts(core, core), []);
-  assert.deepEqual(changedContracts(core, core.replace("next <= limit,", "")), ["next_count"]);
-  assert.deepEqual(changedContracts(core, core.replace("decision.alert is None", "true")), ["decide"]);
-  assert.deepEqual(changedContracts(core, core.replace("{ u64::MAX } else", "{ 0 } else")), ["due"]);
-  assert.deepEqual(changedContracts(core, core.replace("count.saturating_add(1)", "count")), []);
   const engine = read("crates/core/src/engine.rs");
+  assert.deepEqual(changedContracts(engine, engine), []);
+  assert.deepEqual(changedContracts(engine, engine.replace("same == (left == right),", "")), ["same"]);
+  assert.deepEqual(changedContracts(engine, engine.replace("event is Restarted ==>", "true ==>")), ["decide"]);
+  assert.deepEqual(changedContracts(engine, engine.replace("{ u64::MAX } else", "{ 0 } else")), ["later"]);
+  assert.deepEqual(changedContracts(engine, engine.replace("status: Status::Resolved, returns: false", "")), [
+    "answered",
+  ]);
+  assert.deepEqual(changedContracts(engine, engine.replace("round.saturating_add(1)", "round")), []);
   assert.deepEqual(changedContracts(engine, engine.replace("actions@ == in_order(*self),", "true,")), ["actions"]);
   assert.equal(unmentioned("Changes tools/ only", ["tools/", "spec/"], ["decide"]).length, 2);
 });

@@ -32,8 +32,8 @@ Common jobs, step by step. Each one ends with what "done" means. For every job, 
 
 ## Add a Quint action
 
-1. Add the action to `spec/alert.qnt`, and to `step` and `everyActionTest`.
-2. Handle it in `crates/cloudflare/tests/model.rs`. An action that isn't handled fails the replay.
+1. Add the action to `spec/engine.qnt`, and to its `step`.
+2. Handle it in `crates/cloudflare/tests/engine.rs`, and add it to the list in `Covered`. An action that isn't handled fails the replay.
 3. Run `mise run check:one -- model`, then `mise run check:one -- unit`.
 
 **Done when** the model check passes and the replay covers the action.
@@ -72,13 +72,13 @@ An accepted decision is never rewritten. Write a new record, and mark the old on
 
 **Done when** `mise run check:one -- documents` passes.
 
-## Run the skeleton
+## Run the Worker
 
-1. Run `mise run check:one -- journey`. It starts Cloudflare's runtime on this machine, sends a fake alert, stops the runtime and starts it again.
+1. Run `mise run check:one -- journey`. It starts Cloudflare's runtime on this machine, sends made-up alerts to it with a pretend Telegram, stops the runtime and starts it again.
 
-**Done when** three tests pass. Nothing is deployed.
+**Done when** every test passes. Nothing is deployed.
 
-## Deploy the skeleton
+## Deploy the Worker
 
 Only the maintainer deploys, or approves it for one session. The commands read `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment.
 
@@ -87,7 +87,6 @@ Only the maintainer deploys, or approves it for one session. The commands read `
 
    ```json
    {
-     "ALERT_SECRET": "...",
      "SENDERS": "backup SECRET\ndisk SECRET",
      "OWNER_SECRET": "...",
      "TELEGRAM_TOKEN": "...",
@@ -116,7 +115,7 @@ Only the maintainer deploys, or approves it for one session. The commands read `
 
    The answer starts with `{"ok":true`. Repeat this when the address, the token or `TELEGRAM_SECRET` changes.
 6. [Connect each person](#connect-a-person) in the plan.
-7. Follow [the usage guide](skeleton.md) with the address that the command prints.
+7. Follow [the usage guide](alerts.md) with the address that the command prints.
 
 - **Replace a sender's secret:** add a second line with the same name and the new secret, and deploy with the file. Once the sender uses the new one, remove the old line and deploy again. Both must be in the file each time, because it replaces the whole list. If a line is wrong, every sender is refused, and the log names the line.
 - **Replace the bot's token:** send `/token` to @BotFather, put the new one in the file, deploy with it, and repeat step 5. People stay connected.
@@ -142,7 +141,7 @@ Only the maintainer deploys, or approves it for one session. The commands read `
   Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The result of the first run is in [what 1,000 alerts cost](../engine.md#what-1000-alerts-cost).
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
 
-**Done when** an alert is sent, and its count is 1 after about ten seconds.
+**Done when** a made-up alert is sent, and its history says `taken`.
 
 ## Connect a person
 

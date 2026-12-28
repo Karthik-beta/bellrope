@@ -1,17 +1,13 @@
 # Proofs
 
-What is proven about Bellrope, what is only tested, and what has to be trusted. PROOF-1 to PROOF-5 are about the throwaway example, which goes once the engine runs. PROOF-6 to PROOF-11 are about the engine, which runs in tests and in a test deployment.
+What is proven about Bellrope, what is only tested, and what has to be trusted. All of it is about the engine, which runs in tests and in a test deployment.
 
 ## Proven
 
-[Verus](https://github.com/verus-lang/verus) proves these for every possible input. The contracts are in [`lib.rs`](crates/core/src/lib.rs) for the example, and in [`engine.rs`](crates/core/src/engine.rs) for the engine.
+[Verus](https://github.com/verus-lang/verus) proves these for every possible input. The contracts are in [`engine.rs`](crates/core/src/engine.rs).
 
 | Code | Claim | Where |
 | --- | --- | --- |
-| PROOF-1 | A count never passes its limit, and goes up by exactly one below it | `next_count` |
-| PROOF-2 | A saved alert is never lost, whatever happens next | `decide` |
-| PROOF-3 | A new alert's timer is set, ten seconds ahead, before the alert is saved, so a crash can't leave an alert without a timer | `decide` |
-| PROOF-4 | A repeated timer changes nothing and saves nothing | `decide` |
 | PROOF-5 | The core can't overflow, panic or read outside a list | the whole core |
 | PROOF-6 | A saved alert is never lost, and nothing changes without being saved (ENG-1) | `keeps_promises` |
 | PROOF-7 | An open alert always gets the timer of its step, before it is saved. An old timer is removed only afterwards (ENG-2) | `needed`, `in_order` |
@@ -20,34 +16,42 @@ What is proven about Bellrope, what is only tested, and what has to be trusted. 
 | PROOF-10 | A step whose message wasn't taken in time is saved as missed (ENG-5) | `fired` |
 | PROOF-11 | The key of an open alert changes nothing, and neither does a timer, message or button of an earlier step or round (ENG-7) | `decide` |
 
+### Retired
+
+These were about the counter of Phase 0, and went with it. Their numbers aren't used again.
+
+| Code | Claim | What the engine has instead |
+| --- | --- | --- |
+| PROOF-1 | A count never passes its limit, and goes up by exactly one below it | The engine has no counter. PROOF-8 says when an alert moves to its next step |
+| PROOF-2 | A saved alert is never lost, whatever happens next | PROOF-6 |
+| PROOF-3 | A new alert's timer is set before the alert is saved | PROOF-7 |
+| PROOF-4 | A repeated timer changes nothing and saves nothing | PROOF-11 |
+
 ## Checked in every reachable state
 
-[Quint](https://github.com/quint-co/quint) and Apalache check the model in [`spec/alert.qnt`](spec/alert.qnt) up to ten steps, which is more than its five reachable states need. An accepted alert is never lost, it is counted once, and an alert that is waiting always has a timer. This is about the model. The code is compared with the model by replaying steps from it ([`model.rs`](crates/cloudflare/tests/model.rs)), which is a test and not a proof.
-
-[`spec/engine.qnt`](spec/engine.qnt) models the engine. TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. [`engine.rs`](crates/cloudflare/tests/engine.rs) replays 300 random histories of it against the adapter's journey and the core, with every kind of step and crash. That is a test too.
+[Quint](https://github.com/quint-co/quint) checks the model of the engine in [`spec/engine.qnt`](spec/engine.qnt). TLC visits every state of a small version, and a larger one is checked with random histories. [What it covers](docs/engine.md#what-the-model-shows) is listed with the promises. This is about the model. [`engine.rs`](crates/cloudflare/tests/engine.rs) compares the code with it: it replays 300 random histories against the adapter's steps and the core, with every kind of step and crash. That is a test and not a proof.
 
 ## Only tested
 
 | What | How |
 | --- | --- |
-| The adapter carries out actions in order and survives a crash after any change | [`journey.rs`](crates/cloudflare/tests/journey.rs) |
-| An alert that keeps failing is tried again, and holds up no other | `journey.rs`, and `journey.test.ts` in Cloudflare's local runtime |
-| An engine alert survives a crash after any change, and nobody is skipped | [`pager.rs`](crates/cloudflare/tests/pager.rs), in memory |
-| An engine alert survives a forced restart, a refused message leads on at once, 100 identical requests make one alert, and the last message is sent | [`pager.test.ts`](tests/skeleton/pager.test.ts), in Cloudflare's runtime on one machine |
-| An engine alert whose alarm is always lost still reaches everyone, and a damaged one stops no other | [`pager.test.ts`](tests/skeleton/pager.test.ts), with 99 lost alarms and one damaged alert |
-| What an engine alert saves can be read again, and damage is noticed | [`saved.rs`](crates/cloudflare/tests/saved.rs) |
+| The adapter carries out actions in order, survives a crash after any change, and nobody is skipped | [`pager.rs`](crates/cloudflare/tests/pager.rs), in memory |
+| An alert that keeps failing is tried again, and holds up no other | `pager.rs`, and `pager.test.ts` in Cloudflare's local runtime |
+| An alert survives a forced restart, a repeated alarm does nothing twice, a refused message leads on at once, 100 identical requests make one alert, and the last message is sent | [`pager.test.ts`](tests/skeleton/pager.test.ts), in Cloudflare's runtime on one machine |
+| An alert whose alarm is always lost still reaches everyone, and a damaged one stops no other | [`pager.test.ts`](tests/skeleton/pager.test.ts), with 99 lost alarms and one damaged alert |
+| What an alert saves can be read again, and damage is noticed | [`saved.rs`](crates/cloudflare/tests/saved.rs) |
 | A bad plan is refused with its lines, and an open alert goes on with its own plan (PLAN-1, PLAN-2) | [`plan_file.rs`](crates/cloudflare/tests/plan_file.rs), and `pager.test.ts` |
 | A refused request saves nothing, a secret can be replaced, and one sender's limit stops no other and survives a restart (SEND-4 to SEND-6) | [`senders.rs`](crates/cloudflare/tests/senders.rs), and [`senders.test.ts`](tests/skeleton/senders.test.ts) |
 | An ended alert is deleted after 30 days, and a button of a deleted alert can't answer a new one (KEEP-4) | `pager.rs`, and `pager.test.ts` |
 | Only people in the plan can answer, an old button changes nothing, everyone gets the last message, and earlier messages show who answered (TEL-1 to TEL-6, PLAN-5) | [`telegram.rs`](crates/cloudflare/tests/telegram.rs), and [`answers.test.ts`](tests/skeleton/answers.test.ts) with a pretend Telegram |
 | No log holds a token, a chat number, a name, a text or a code | `answers.test.ts` and `senders.test.ts`, for what happens in them |
-| Many alerts with random delays, crashes and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs) |
-| The Worker's secret check, storage, timers and logs | [`journey.test.ts`](tests/skeleton/journey.test.ts), in Cloudflare's local runtime |
+| Many alerts with random plans, delays, refusals, answers, crashes, lost alarms and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs). Each has an object of its own, so each is simulated by itself |
+| The Worker's secret check, storage, timers and logs | `pager.test.ts` and `senders.test.ts`, in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
 
 ## Assumed
 
-- Cloudflare keeps what it says it has stored, and runs an alarm that is set. After an alarm fails, it tries [six more times](https://developers.cloudflare.com/durable-objects/api/alarms/) and then stops. Bellrope sets a new alarm itself, and the next request restarts one that stopped.
+- Cloudflare keeps what it says it has stored, and runs an alarm that is set. After an alarm fails, it tries [six more times](https://developers.cloudflare.com/durable-objects/api/alarms/) and then stops. Bellrope sets a new alarm itself, and a check each minute wakes an alert whose alarm stopped.
 - Two events for the same alert don't overlap. Cloudflare can start a second request while the first waits, and nothing here tests that.
 - Telegram delivers a message that it says it took. Bellrope can't see whether a phone showed it.
 - The clock doesn't matter to correctness. A wrong clock makes a timer early or late, and nothing else.

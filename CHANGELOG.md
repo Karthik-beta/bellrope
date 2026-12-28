@@ -12,3 +12,4 @@ Notable changes to Bellrope. Nothing has been released yet.
 - Guides, decision records, a threat model and a list of failures.
 - Checks for licences, vulnerabilities, secrets, coverage and sign-offs.
 - A design system: the palette, design tokens and rules for later phases.
+- The Phase 0 example is removed: its counter, storage, `/alerts/` address, `ALERT_SECRET`, model and guide. The engine has a counterpart for each of its checks. Deploying this deletes the example's stored alerts for good.

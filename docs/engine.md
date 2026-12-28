@@ -79,8 +79,8 @@ Cloudflare's free plan allows 50 requests in one run. A run sends or changes at 
 | What if the channel refuses everyone? | The next person is tried at once, but the plan waits before it repeats or ends | A failure of a few seconds can't use up the whole plan. Decided on 27 December 2026 | Repeat at once, or try the same message several times |
 | Library or app first? | A library with the smallest app that uses it | The core stays small and provable, and the app shows that it works | Either one alone |
 | First channel? | Telegram | Free, instant, with buttons, and testable without a phone contract | Email: easy, but it doesn't wake anyone |
-| One storage object, or one for each alert? | One for each alert, measured first | One broken alert can't touch another (ENG-9) | One shared object, as in the example. It costs less CPU time |
-| Free or paid Cloudflare plan? | Keep to the free plan's 10 ms as the goal, and measure in the first week | Anyone can then run it for nothing. The example went over it at times (F-19) | Require the paid plan |
+| One storage object, or one for each alert? | One for each alert, measured first | One broken alert can't touch another (ENG-9) | One shared object, as in the Phase 0 example. It costs less CPU time |
+| Free or paid Cloudflare plan? | Keep to the free plan's 10 ms as the goal, and measure in the first week | Anyone can then run it for nothing. The Phase 0 example went over it at times (F-19) | Require the paid plan |
 
 ## What the model shows
 
@@ -105,7 +105,7 @@ Measured on Cloudflare on 27 December 2026. Both versions got the same 60 made-u
 | Median CPU time | 0.9 ms | 0.9 ms |
 | Slowest CPU time, limit 10 ms | 7.2 ms | 8.3 ms |
 
-So each alert gets its own object. The example writes four stored rows for each alert, and the free plan allows 100,000 a day. The engine writes more, as the next section shows.
+So each alert gets its own object. The Phase 0 example wrote four stored rows for each alert, and the free plan allows 100,000 a day. The engine writes more, as the next section shows.
 
 An object for each alert can't list the others. A list of open alerts is needed for ENG-10, and it is saved before "accepted" is answered (KEEP-2).
 

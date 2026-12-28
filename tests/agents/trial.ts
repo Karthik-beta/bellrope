@@ -1,11 +1,11 @@
-// Can an agent use the skeleton with nothing but its guide (AGT-9)?
+// Can an agent send an alert with nothing but its guide (AGT-9)?
 // Usage: node tests/agents/trial.ts COMMAND [ARGS]. The command gets the task on its standard input.
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMain, read } from "../../tools/lib.mjs";
-import { address, clean, output, secret, start } from "../skeleton/runtime.ts";
+import { address, clean, output, senders, start } from "../skeleton/runtime.ts";
 
 export interface Result {
   saved: boolean;
@@ -14,11 +14,14 @@ export interface Result {
   seconds: number;
 }
 
-const GUIDE = "docs/guides/skeleton.md";
+const GUIDE = "docs/guides/alerts.md";
+/** Nothing takes the messages, and the plan is long enough to stay open. */
+export const vars = ["TELEGRAM_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
+const secret = senders[0]?.secret ?? "";
 const LIMIT_MS = 300_000;
 
 /** Every address in this guide is wrong, so following it can't succeed. */
-export const misleading = (guide: string): string => guide.replaceAll("/alerts/", "/alarms/");
+export const misleading = (guide: string): string => guide.replaceAll("/pager/", "/alarms/");
 
 /** Gives the agent an empty folder with the guide, one task and a time limit. */
 export async function trial(command: string[], id: string, guide = read(GUIDE)): Promise<Result> {
@@ -30,7 +33,7 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
   await new Promise<void>((done, fail) => {
     const child = spawn(program, args, {
       cwd: place,
-      env: { ...process.env, ALERT_URL: address(), ALERT_SECRET: secret },
+      env: { ...process.env, ALERT_URL: address(), SENDER_SECRET: secret },
       stdio: ["pipe", "ignore", "inherit"],
       timeout: LIMIT_MS,
     });
@@ -38,8 +41,8 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
     child.once("exit", () => done());
     child.stdin.on("error", () => {}); // the command may not read its task
     child.stdin.end(
-      `Read GUIDE.md in this folder. Send one alert with the ID ${id}, and confirm that it was saved. ` +
-        "ALERT_URL and ALERT_SECRET are set. Use nothing but the guide.\n",
+      `Read GUIDE.md in this folder. Send one alert with the key ${id}, and confirm that it was saved. ` +
+        "ALERT_URL and SENDER_SECRET are set. Use nothing but the guide.\n",
     );
   });
   const seconds = (Date.now() - began) / 1000;
@@ -48,7 +51,7 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
       .slice(already)
       .matchAll(/\b(?:GET|POST|PUT|DELETE|PATCH) \/\S* (\d{3})\b/g),
   ];
-  const reply = await fetch(`${address()}/alerts/${id}`, { headers: { authorization: `Bearer ${secret}` } });
+  const reply = await fetch(`${address()}/pager/${id}`, { headers: { authorization: `Bearer ${secret}` } });
   rmSync(place, { recursive: true, force: true, maxRetries: 5 });
   return {
     saved: reply.status === 200,
@@ -61,7 +64,7 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
 if (isMain(import.meta.url)) {
   const command = process.argv.slice(2);
   if (command.length === 0) throw new Error("Usage: trial.ts COMMAND [ARGS]");
-  await start();
+  await start(vars);
   try {
     const good = [];
     // One after the other, so that the count of requests belongs to one run.
