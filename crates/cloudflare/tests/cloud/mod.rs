@@ -4,6 +4,8 @@
 //! so nothing else runs meanwhile. At every other wait, the task stops until its answer comes, and other tasks run. A
 //! stopped object keeps the changes made so far and forgets everything else.
 
+pub mod history;
+
 use bellrope_cloudflare::alert::{OneAlert, Reply};
 use bellrope_cloudflare::outside::{stored_text, Failure, Listing, Others, Storage, Value};
 use bellrope_cloudflare::telegram::{answer_people, reply, Button, Call, Outcome};
@@ -11,6 +13,7 @@ use bellrope_cloudflare::{list, plan_file, senders};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::{pending, Future};
+use std::panic::Location;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
@@ -127,6 +130,15 @@ pub struct Cloud {
     /// How far the clock that the code reads is ahead of the real one, or behind.
     pub clock_ahead_ms: Cell<i64>,
     random: RefCell<Option<Random>>,
+    /// Set to the seed to compare versions (SIM-7). Then every choice has a stream of its own, named after whom it is
+    /// about and the line that asks, so that one more call or write doesn't change the other choices.
+    apart: Cell<Option<u64>>,
+    streams: RefCell<BTreeMap<String, Random>>,
+    about: RefCell<String>,
+    /// Nothing goes wrong, also not for a while.
+    pub quiet: Cell<bool>,
+    /// How many rows were written.
+    pub rows: Cell<u64>,
     queue: RefCell<BTreeMap<(u64, u64), Job>>,
     count: Cell<u64>,
     tasks: RefCell<BTreeMap<u64, Task>>,
@@ -205,8 +217,38 @@ impl Cloud {
         Rc::new(cloud)
     }
 
+    /// Like `new`, with a stream for each choice.
+    pub fn apart(seed: u64) -> Rc<Self> {
+        let cloud = Self::new(seed);
+        cloud.apart.set(Some(seed));
+        cloud
+    }
+
+    #[track_caller]
     pub fn below(&self, limit: u64) -> u64 {
-        self.random.borrow_mut().as_mut().unwrap().below(limit)
+        let Some(seed) = self.apart.get() else {
+            return self.random.borrow_mut().as_mut().unwrap().below(limit);
+        };
+        let at = Location::caller();
+        let name = format!("{}:{}:{}", self.about.borrow(), at.line(), at.column());
+        // FNV-1a over the name, so that the streams start far from each other.
+        let start = name.bytes().fold(0xcbf2_9ce4_8422_2325 ^ seed, |hash: u64, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let mut streams = self.streams.borrow_mut();
+        streams.entry(name).or_insert(Random(start)).below(limit)
+    }
+
+    /// Makes choices that are about this, on top of whom they are about already.
+    fn of<T>(&self, what: &str, choose: impl FnOnce() -> T) -> T {
+        if self.apart.get().is_none() {
+            return choose();
+        }
+        let before = self.about.borrow().clone();
+        self.about.replace(format!("{before}>{what}"));
+        let chosen = choose();
+        self.about.replace(before);
+        chosen
     }
 
     /// From now on every change is refused, or no longer.
@@ -217,6 +259,7 @@ impl Cloud {
         }
     }
 
+    #[track_caller]
     pub fn chance(&self, in_a_thousand: u64) -> bool {
         in_a_thousand > 0 && self.below(1000) < in_a_thousand
     }
@@ -289,12 +332,18 @@ impl Cloud {
             object.turns.set(object.turns.get() + 1);
         }
         let before = self.running.replace(id);
+        let name = task
+            .object
+            .as_ref()
+            .map_or_else(String::new, |object| object.name.clone());
+        let about = self.about.replace(name);
         let done = task
             .work
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
             .is_ready();
         self.running.set(before);
+        self.about.replace(about);
         let object = task.object.clone();
         if !done {
             self.tasks.borrow_mut().insert(id, task);
@@ -323,7 +372,7 @@ impl Cloud {
         }
         if object.ringing.take() && object.alarm_ms.get().is_none() {
             // Cloudflare repeats an alarm that didn't finish.
-            self.ring_later(object, 2_000, 1);
+            self.of(&object.name, || self.ring_later(object, 2_000, 1));
         }
     }
 
@@ -390,12 +439,15 @@ impl Cloud {
                 1 + self.below(40)
             }
         };
-        let (there_ms, back_ms) = (travel(), travel());
-        if self.chance(faults.lose_call) {
+        let (there_ms, back_ms, lost, hidden) = self.of(&to.name, || {
+            let (there_ms, back_ms) = (travel(), travel());
+            let lost = self.chance(faults.lose_call);
+            (there_ms, back_ms, lost, !lost && self.chance(faults.lose_answer))
+        });
+        if lost {
             self.sleep(there_ms + back_ms).await;
             return Err(Failure("the call got lost".into()));
         }
-        let hidden = self.chance(faults.lose_answer);
         let slot = Rc::new(RefCell::new(None));
         let mut caller = Caller {
             cloud: Some(self.clone()),
@@ -577,7 +629,8 @@ impl Cloud {
             }
             return Some(String::new());
         }
-        if self.chance(self.faults.get().refuse_message) {
+        let about = format!("{} {text}", body["chat_id"]);
+        if self.of(&about, || self.chance(self.faults.get().refuse_message)) {
             return None;
         }
         let id = body["message_id"].as_u64();
@@ -599,6 +652,12 @@ impl Cloud {
             message.taken = true;
             message.clone()
         };
+        self.of(&about, || self.answers(&message));
+        Some(format!(r#"{{"ok":true,"result":{{"message_id":{id}}}}}"#))
+    }
+
+    /// Whether someone presses a button of this message, and when.
+    fn answers(self: &Rc<Self>, message: &Message) {
         for (person, chance) in [(message.chat, self.presses.get()), (900, self.presses.get() / 10)] {
             if !message.buttons.is_empty() && self.chance(chance) {
                 let which = usize::try_from(self.below(message.buttons.len() as u64)).unwrap();
@@ -608,16 +667,16 @@ impl Cloud {
                 } else {
                     self.below(90_000)
                 };
+                let about = self.about.borrow().clone();
                 self.after(wait_ms, move |cloud| {
                     cloud.press(person, &data);
                     // Some people press twice.
-                    if cloud.below(4) == 0 {
+                    if cloud.of(&about, || cloud.below(4)) == 0 {
                         cloud.press(person, &data);
                     }
                 });
             }
         }
-        Some(format!(r#"{{"ok":true,"result":{{"message_id":{id}}}}}"#))
     }
 
     /// Something leaves for Telegram. New messages are written down at this moment, because ENG-4 is about it.
@@ -702,13 +761,17 @@ impl Part {
     }
 
     /// Before each change. The object may stop here, or its storage refuse.
-    async fn change(&self) -> Result<(), Failure> {
+    async fn change(&self, what: &str) -> Result<(), Failure> {
         let faults = self.cloud.faults.get();
-        if self.cloud.chance(faults.stop) {
+        let (stops, refuses) = self.cloud.of(what, || {
+            let stops = self.cloud.chance(faults.stop);
+            (stops, !stops && self.cloud.chance(faults.refuse_change))
+        });
+        if stops {
             self.object.stopped.set(true);
             pending::<()>().await;
         }
-        if self.cloud.chance(faults.refuse_change) {
+        if refuses {
             // A whole outage explains one repeated message, however often it refuses.
             let outage = self.cloud.outage.get();
             if outage == 0 || self.object.outage.replace(outage) != outage {
@@ -723,11 +786,13 @@ impl Part {
 
     /// Waits for something, and notes whether another event of the same object ran meanwhile.
     async fn outside<T>(&self, wait: &'static str, work: impl Future<Output = T>) -> T {
-        if self.cloud.chance(self.cloud.faults.get().stop) {
-            let object = self.object.clone();
-            self.cloud
-                .after(self.cloud.below(1_000), move |cloud| cloud.stop(&object));
-        }
+        self.cloud.of(wait, || {
+            if self.cloud.chance(self.cloud.faults.get().stop) {
+                let object = self.object.clone();
+                self.cloud
+                    .after(self.cloud.below(1_000), move |cloud| cloud.stop(&object));
+            }
+        });
         let (turns, began_ms) = (self.object.turns.get(), self.cloud.now_ms.get());
         let answer = work.await;
         // One turn is the one in which this goes on.
@@ -759,19 +824,24 @@ impl Storage for Part {
     }
 
     async fn put(&self, changes: Vec<(String, Value)>) -> Result<(), Failure> {
-        self.change().await?;
+        self.change(changes.first().map_or("", |(name, _)| name)).await?;
+        self.cloud.rows.set(self.cloud.rows.get() + changes.len() as u64);
         self.object.storage.borrow_mut().extend(changes);
         Ok(())
     }
 
     async fn delete(&self, name: &str) -> Result<(), Failure> {
-        self.change().await?;
-        self.object.storage.borrow_mut().remove(name);
+        self.change(name).await?;
+        if self.object.storage.borrow_mut().remove(name).is_some() {
+            self.cloud.rows.set(self.cloud.rows.get() + 1);
+        }
         Ok(())
     }
 
     async fn delete_all(&self) -> Result<(), Failure> {
-        self.change().await?;
+        self.change("all").await?;
+        let rows = self.object.storage.borrow().len() as u64;
+        self.cloud.rows.set(self.cloud.rows.get() + rows);
         self.cloud.note(|| format!("{} is deleted", self.object.name));
         self.object.storage.borrow_mut().clear();
         self.object.alarm_ms.set(None);
@@ -804,7 +874,9 @@ impl Storage for Part {
     }
 
     async fn set_alarm(&self, wait_ms: u64) -> Result<(), Failure> {
-        self.change().await?;
+        self.change("alarm").await?;
+        // Cloudflare counts setting an alarm as a row written.
+        self.cloud.rows.set(self.cloud.rows.get() + 1);
         let object = &self.object;
         object.alarm_ms.set(Some(self.now_ms() + wait_ms));
         object.alarm_set.set(object.alarm_set.get() + 1);

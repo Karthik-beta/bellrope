@@ -142,6 +142,10 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
           docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY -e GUEST bellrope-dev mise run check --group "$GROUP"
+      - name: Show how behaviour compares
+        if: always() && matrix.group == 'behaviour'
+        continue-on-error: true
+        run: cat .logs/behaviour.md >> "$GITHUB_STEP_SUMMARY"
       # Only main saves, and only dependencies. Our own crates are compiled in every run.
       - name: Keep the compiled dependencies
         id: keep
