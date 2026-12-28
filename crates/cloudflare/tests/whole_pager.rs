@@ -296,17 +296,22 @@ fn trouble(seed: u64, watch: bool) -> Run {
     for minute in 1..=for_ms / MINUTE {
         cloud.run_until(start_ms + minute * MINUTE);
         // A time in which nothing can be written, as when the store is full or the day's limit is used up.
+        let refuse_change = match cloud.below(10) {
+            0 => 1000,
+            1..4 => refuse_change,
+            // An outage often lasts longer than a minute.
+            4..8 if cloud.outage.get() > 0 => 1000,
+            _ => 0,
+        };
+        cloud.refuse(refuse_change == 1000, minute);
         cloud.faults.set(Faults {
-            refuse_change: match cloud.below(10) {
-                0 => 1000,
-                1..4 => refuse_change,
-                _ => 0,
-            },
+            refuse_change,
             ..faults
         });
         mishap(&mut run, count);
     }
     cloud.note(|| "the faults stop".into());
+    cloud.refuse(false, 0);
     cloud.faults.set(Faults::default());
     cloud.presses.set(0);
     run.calm_ms = cloud.now_ms.get();

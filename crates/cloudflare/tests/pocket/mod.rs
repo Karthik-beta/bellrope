@@ -46,6 +46,8 @@ pub struct Pocket {
     pub alarm_ms: Cell<Option<u64>>,
     /// How many more changes succeed before the program crashes. `None` never crashes.
     pub changes_left: Cell<Option<u32>>,
+    /// Nothing can be read either, as when an object can't start.
+    pub unreadable: Cell<bool>,
     pub stop: Cell<Option<Stop>>,
     /// The steps whose messages the channel refuses.
     pub refuses: RefCell<BTreeSet<u32>>,
@@ -74,6 +76,14 @@ impl Pocket {
         }
     }
 
+    fn read(&self) -> Result<(), Crash> {
+        if self.unreadable.get() {
+            Err(Crash)
+        } else {
+            Ok(())
+        }
+    }
+
     pub fn alert(&self) -> Option<Alert> {
         self.saved.borrow().as_ref().map(|(alert, _)| *alert)
     }
@@ -98,6 +108,7 @@ impl Host for Pocket {
     }
 
     async fn load(&self) -> Result<Option<(Alert, Plan)>, Crash> {
+        self.read()?;
         Ok(self.saved.borrow().clone())
     }
 
@@ -142,6 +153,7 @@ impl Host for Pocket {
     }
 
     async fn timers(&self) -> Result<Vec<(u64, Timer)>, Crash> {
+        self.read()?;
         Ok(self.timers.borrow().clone())
     }
 

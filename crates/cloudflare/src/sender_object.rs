@@ -1,23 +1,36 @@
 //! What a sender's request goes through before it reaches its alert, and the count of each sender's alerts.
 
 use crate::engine_object::{plan, post, post_text, route};
-use crate::senders::{count, find_sender, read_senders, read_text, TEXT_BYTES};
+use crate::log;
+use crate::senders::{count, find_sender, read_senders, read_text, NOT_SAVED, TEXT_BYTES};
 use worker::js_sys::{Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::web_sys::ReadableStreamDefaultReader;
-use worker::{console_log, durable_object, wasm_bindgen, DurableObject, Env, Method, Request, Response, Result, State};
+use worker::{
+    console_log, durable_object, wasm_bindgen, DurableObject, Env, Error, Method, Request, Response, Result, State,
+};
 
 /// Answers a request to `/pager/`.
 ///
 /// Reading and resolving aren't limited. Reading stores nothing, and an alert can be resolved only once for
 /// each time it was started, so a sender over its limit can still end what it began.
 pub async fn receive(request: Request, env: &Env) -> Result<Response> {
+    let path = request.path();
+    // An object that can't start or save fails here, and the sender must know why (KEEP-8).
+    answer(request, env).await.or_else(|error| {
+        let key = route(&path).map_or("", |(key, _)| key);
+        console_log!("{}", log::entry(key, "senders", "request failed", &error.to_string()));
+        Response::error(NOT_SAVED, 500)
+    })
+}
+
+async fn answer(request: Request, env: &Env) -> Result<Response> {
     let list = env.secret("SENDERS").map(|list| list.to_string());
     let senders = match read_senders(&list.unwrap_or_default()) {
         Ok(senders) => senders,
         Err(error) => {
-            log(&error);
+            refuse(&error);
             return Response::error("the list of senders is wrong, so nothing was accepted", 500);
         }
     };
@@ -41,6 +54,9 @@ pub async fn receive(request: Request, env: &Env) -> Result<Response> {
         Ok(text) => text,
         Err((status, reason)) => return Response::error(reason, status),
     };
+    if cfg!(feature = "test-faults") && key.starts_with("uncounted-") {
+        return Err(Error::JsError("deliberate failure to start an object".into()));
+    }
     let counts = env.durable_object("SENDER_COUNTS")?.get_by_name(&sender.name)?;
     let counted = post(&counts, "/").await?;
     if counted.status_code() != 200 {
@@ -95,7 +111,7 @@ impl DurableObject for SenderCount {
     }
 }
 
-fn log(error: &str) {
+fn refuse(error: &str) {
     let version = env!("CARGO_PKG_VERSION");
     console_log!(r#"{{"event":"senders","step":"refused","error":"SENDERS: {error}","version":"{version}"}}"#);
 }

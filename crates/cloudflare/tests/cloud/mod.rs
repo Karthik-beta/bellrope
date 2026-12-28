@@ -103,6 +103,8 @@ pub struct Object {
     stopped: Cell<bool>,
     /// How often one of its tasks ran.
     turns: Cell<u64>,
+    /// The last outage in which one of its changes was refused.
+    outage: Cell<u64>,
     /// How many things went wrong that may repeat a message (ENG-5).
     pub excuses: Cell<usize>,
     /// How many times it couldn't read the list of people. A step can then pass without a message.
@@ -129,6 +131,10 @@ pub struct Cloud {
     running: Cell<u64>,
     pub objects: RefCell<BTreeMap<String, Rc<Object>>>,
     pub faults: Cell<Faults>,
+    /// The number of the outage that lasts now, in which every change is refused (KEEP-8). Zero if there is none.
+    pub outage: Cell<u64>,
+    /// What left during it: the alert, the chat, and the round and step.
+    left: RefCell<BTreeSet<String>>,
     /// The text of the plan that is deployed.
     pub plan: RefCell<String>,
     pub messages: RefCell<Vec<Message>>,
@@ -199,6 +205,14 @@ impl Cloud {
 
     pub fn below(&self, limit: u64) -> u64 {
         self.random.borrow_mut().as_mut().unwrap().below(limit)
+    }
+
+    /// From now on every change is refused, or no longer.
+    pub fn refuse(&self, everything: bool, outage: u64) {
+        if everything != (self.outage.get() > 0) {
+            self.outage.set(if everything { outage } else { 0 });
+            self.left.borrow_mut().clear();
+        }
     }
 
     pub fn chance(&self, in_a_thousand: u64) -> bool {
@@ -625,6 +639,10 @@ impl Cloud {
         });
         let text = body["text"].as_str().unwrap().to_owned();
         let chat = body["chat_id"].as_i64().unwrap();
+        if self.outage.get() > 0 && !self.left.borrow_mut().insert(format!("{key} {chat} {place:?}")) {
+            let why = format!("{key}: a message to {chat} leaves twice while storage refuses every change (KEEP-8)");
+            self.wrong.borrow_mut().push(why);
+        }
         self.messages.borrow_mut().push(Message {
             key: key.into(),
             chat,
@@ -685,7 +703,11 @@ impl Part {
             pending::<()>().await;
         }
         if self.cloud.chance(faults.refuse_change) {
-            self.object.excuses.set(self.object.excuses.get() + 1);
+            // A whole outage explains one repeated message, however often it refuses.
+            let outage = self.cloud.outage.get();
+            if outage == 0 || self.object.outage.replace(outage) != outage {
+                self.object.excuses.set(self.object.excuses.get() + 1);
+            }
             self.cloud
                 .note(|| format!("the storage of {} refuses a change", self.object.name));
             return Err(Failure("the storage refuses".into()));

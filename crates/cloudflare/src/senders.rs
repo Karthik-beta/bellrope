@@ -15,11 +15,15 @@ const STARTS_A_DAY: u64 = 600;
 /// comes on top of this.
 const ROWS_A_DAY: u64 = 90_000;
 /// The most stored rows that a step writes, and what an alert writes besides its steps. Counted in the code. The
-/// second one includes 39 for the refused messages that are tried again. The alerts that were measured wrote about a
-/// quarter less, without such tries (`docs/engine.md`).
+/// second one includes 39 for the refused messages that are tried again, and 3 for the alarm that is set before the
+/// last message and may run for nothing. The alerts that were measured wrote about a quarter less, without such tries
+/// (`docs/engine.md`).
 const STEP_ROWS: u64 = 9;
-const OTHER_ROWS: u64 = 70;
+const OTHER_ROWS: u64 = 73;
 const DAY_MS: u64 = 24 * 60 * 60_000;
+/// What a sender is told when a request can't be read or saved, whichever object it failed in (KEEP-8).
+pub const NOT_SAVED: &str = "this alert can't be read or saved, so it isn't accepted. Storage may be full, or \
+    Cloudflare's free plan used up until 00:00 UTC. Reach a person another way, and send it again";
 
 /// A sender, and one of its secrets.
 pub struct Sender {

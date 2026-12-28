@@ -8,7 +8,7 @@ async fn fetch(request: Request, env: Env, _context: Context) -> Result<Response
     let path = request.path();
     match path.as_str() {
         "/telegram" => telegram_object::receive(request, &env).await,
-        "/invite" => telegram_object::new_code(request, &env).await,
+        "/invite" | "/people" | "/remove" => telegram_object::from_owner(request, &env).await,
         _ if path.starts_with("/pager/") => sender_object::receive(request, &env).await,
         _ => Response::error("not found", 404),
     }

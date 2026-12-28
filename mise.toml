@@ -110,6 +110,14 @@ run = "node tools/setup.mjs telegram"
 description = "Make a link that connects a person in the plan: mise run setup:invite -- FILE URL NAME"
 run = "node tools/setup.mjs invite"
 
+[tasks."setup:people"]
+description = "List who is connected, by name: mise run setup:people -- FILE URL"
+run = "node tools/setup.mjs people"
+
+[tasks."setup:remove"]
+description = "Remove a person, so that nothing reaches them: mise run setup:remove -- FILE URL NAME"
+run = "node tools/setup.mjs remove"
+
 [tasks."setup:heartbeat"]
 description = "For a person: ask for the address to call each minute, or stop with --off: mise run setup:heartbeat -- FILE"
 raw = true

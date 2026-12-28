@@ -36,6 +36,13 @@ export const CASES = [
     expect: /one-line purpose for misc/,
   },
   {
+    rule: "ENG-11 stored name without an example",
+    check: "rules",
+    file: "crates/cloudflare/src/saved.rs",
+    add: 'pub fn spare_key(at: u64) -> String {\n    format!("spare:{at}")\n}',
+    expect: /stored name spare: has no example/,
+  },
+  {
     rule: "CI-3 lockfile without its manifest",
     check: "rules",
     file: "Cargo.lock",

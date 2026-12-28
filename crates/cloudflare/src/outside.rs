@@ -1,6 +1,7 @@
 //! What an object needs from Cloudflare. The code that decides anything uses only this, so that tests can run the same
 //! code with a pretend Cloudflare (SIM-3).
 
+use crate::saved::read_json;
 use crate::telegram::Call;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -95,7 +96,7 @@ pub async fn stored<T: DeserializeOwned>(storage: &impl Storage, name: &str) -> 
     let Some(text) = stored_text(storage, name).await? else {
         return Ok(None);
     };
-    serde_json::from_str(&text).map_or_else(|_| unreadable(name), |value| Ok(Some(value)))
+    read_json(name, &text).map(Some).map_err(Failure)
 }
 
 /// Reads a text.
@@ -114,6 +115,21 @@ pub async fn stored_text(storage: &impl Storage, name: &str) -> Result<Option<St
 /// The failure for a stored value that is damaged.
 pub(crate) fn unreadable<T>(name: &str) -> Result<T, Failure> {
     failed(format!("the saved {name} can't be read"))
+}
+
+/// Fails while a store pretends to refuse every change: from the first to the second time in a key such as
+/// `full-1000-2000`. Only for tests (KEEP-8).
+pub(crate) fn refusing(key: &str, now_ms: u64) -> Result<(), Failure> {
+    if cfg!(feature = "test-faults") {
+        let times = key.split_once("full-").map_or("", |(_, times)| times);
+        let mut times = times.split('-').map_while(|time| time.parse::<u64>().ok());
+        if let (Some(from), Some(until)) = (times.next(), times.next()) {
+            if (from..until).contains(&now_ms) {
+                return failed("database or disk is full: SQLITE_FULL");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Something as JSON text.

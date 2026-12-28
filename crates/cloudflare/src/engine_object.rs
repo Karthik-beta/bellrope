@@ -6,6 +6,7 @@ use crate::log;
 use crate::open_alerts;
 use crate::outside::{stored_text, Failure, Listing, Others, Storage, Value};
 use crate::plan_file::{self, PlanFile};
+use crate::senders::NOT_SAVED;
 use crate::telegram;
 use crate::telegram_object;
 use std::cell::Cell;
@@ -102,7 +103,7 @@ impl DurableObject for Pager {
             Err(error) => {
                 let key = route(&path).map_or("", |(key, _)| key);
                 write_log(key, "request failed", &error.to_string());
-                Response::error("this alert can't be read or saved, so nothing was accepted", 500)
+                Response::error(NOT_SAVED, 500)
             }
         }
     }

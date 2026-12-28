@@ -1,9 +1,16 @@
 //! Everything that one alert's object does, whoever asks for it. `engine_object.rs` connects it to Cloudflare.
 
-use crate::outside::{failed, json, stored, stored_text, unreadable, Failure, Listing, Others, Storage, Value};
-use crate::pager::{alarm_at, busy, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS};
+use crate::outside::{
+    failed, json, refusing, stored, stored_text, unreadable, Failure, Listing, Others, Storage, Value,
+};
+use crate::pager::{
+    alarm_at, busy, first_alarm_at, handle, report, retry_at, wake, Host, KEEP_MS, LAST_MESSAGE_FOR_MS, RETRY_MS,
+};
 use crate::plan_file::{name_at, PlanFile};
-use crate::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, version, Line, Saved};
+use crate::saved::{
+    message_key, message_prefix, read_message, read_timer_key, status_name, timer_key, version, write_message, Line,
+    Saved,
+};
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::cell::{Cell, OnceCell};
@@ -37,6 +44,8 @@ pub struct OneAlert<'a, S, O> {
     /// Who answers in this request, as the earlier messages will show it.
     who: String,
     chats: OnceCell<BTreeMap<String, i64>>,
+    /// Whether this event has changed the storage already.
+    changed: Cell<bool>,
 }
 
 impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
@@ -51,6 +60,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             opening: None,
             who: "the sender".into(),
             chats: OnceCell::new(),
+            changed: Cell::new(false),
         }
     }
 
@@ -151,6 +161,13 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         let next = wake(self).await; // others
         self.alive_ms.set(0);
         next
+    }
+
+    /// The storage, to change something in it.
+    fn changing(&self) -> Result<&S, Failure> {
+        refusing(&self.key, self.now_ms())?;
+        self.changed.set(true);
+        Ok(self.storage)
     }
 
     async fn saved(&self) -> Result<Option<Saved>, Failure> {
@@ -260,13 +277,13 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             self.others.log("not sent", "the answer isn't clear");
             return Ok(Some(false));
         };
-        let message = Value::Numbers(vec![
-            chat.cast_unsigned(),
-            message_id.cast_unsigned(),
-            place.step.into(),
-        ]);
-        // storage
-        if self.storage.put(vec![(message_key(place), message)]).await.is_err() {
+        let message = write_message(chat, message_id, place.step).map(i64::cast_unsigned);
+        let message = vec![(message_key(place), Value::Numbers(message.to_vec()))];
+        let saved = match self.changing() {
+            Ok(storage) => storage.put(message).await, // storage
+            Err(error) => Err(error),
+        };
+        if saved.is_err() {
             // It was sent, and trying again would send it twice. It only won't show who answered.
             self.others.log("message not saved", "");
         }
@@ -295,7 +312,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
                 told.push(name.clone());
                 // After each one, so that a stop doesn't repeat it for those who have it.
                 let told = Value::Text(json(&told)?);
-                self.storage.put(vec![("told".into(), told)]).await?; // storage
+                self.changing()?.put(vec![("told".into(), told)]).await?; // storage
             }
         }
         let missing = names.iter().filter(|name| !chats.contains_key(*name)).count();
@@ -330,16 +347,12 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         let mut messages = Vec::new();
         for (_, value) in &found {
             let Value::Numbers(numbers) = value else { continue };
-            if let [chat, message_id, step] = numbers[..] {
+            if let Some((chat, message_id, step)) = read_message(numbers) {
                 let place = Place {
                     round,
                     step: u32::try_from(step).unwrap_or_default(),
                 };
-                messages.push((
-                    chat.cast_signed(),
-                    message_id.cast_signed(),
-                    self.button(place, next.answer)?,
-                ));
+                messages.push((chat, message_id, self.button(place, next.answer)?));
             }
         }
         // Before they are sent, so that a second answer that comes meanwhile starts from the first message again.
@@ -348,7 +361,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
                 let step = last.place.step.saturating_add(1);
                 let next = self.button(Place { round, step }, next.answer)?;
                 let answer = Value::Text(json(&(&who, next.write()))?);
-                self.storage.put(vec![("answer".into(), answer)]).await?; // storage
+                self.changing()?.put(vec![("answer".into(), answer)]).await?; // storage
             }
             _ => self.storage.delete("answer").await?, // storage
         }
@@ -477,7 +490,7 @@ impl<S: Storage, O: Others> Host for OneAlert<'_, S, O> {
             keep("told", "[]".into());
         }
         // One call, so all of it is stored or nothing is (SEND-5).
-        self.storage.put(changes).await?; // storage
+        self.changing()?.put(changes).await?; // storage
         if cfg!(feature = "test-faults") && self.key.starts_with("damaged-") && saved.alert.sent {
             self.storage
                 .put(vec![("alert".into(), Value::Numbers(vec![0]))])
@@ -504,13 +517,15 @@ impl<S: Storage, O: Others> Host for OneAlert<'_, S, O> {
         let line = (line_key(saved.lines), Value::Numbers(line.write()));
         saved.lines = saved.lines.saturating_add(1);
         let alert = ("alert".to_owned(), Value::Numbers(saved.write()));
-        self.storage.put(vec![alert, line]).await // storage
+        self.changing()?.put(vec![alert, line]).await // storage
     }
 
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Failure> {
         // Not synced: another request could run during that wait, before the alert is saved. Cloudflare keeps
         // the order of changes, and holds back every answer and message until they are stored.
-        self.storage.put(vec![(timer_key(timer), Value::Number(due_ms))]).await // storage
+        self.changing()?
+            .put(vec![(timer_key(timer), Value::Number(due_ms))])
+            .await // storage
     }
 
     async fn remove_timer(&self, timer: Timer) -> Result<(), Failure> {
@@ -538,12 +553,13 @@ impl<S: Storage, O: Others> Host for OneAlert<'_, S, O> {
 
     async fn wake_by(&self, at_ms: u64) -> Result<(), Failure> {
         if cfg!(feature = "test-faults") && self.key.starts_with("lost-") {
-            return Ok(());
+            return refusing(&self.key, self.now_ms());
         }
         let set = self.storage.get_alarm().await?; // storage
         let now_ms = self.now_ms();
-        if let Some(at_ms) = alarm_at(set, at_ms, now_ms) {
-            self.storage.set_alarm(at_ms.saturating_sub(now_ms)).await?; // storage
+        let choose = if self.changed.get() { alarm_at } else { first_alarm_at };
+        if let Some(at_ms) = choose(set, at_ms, now_ms) {
+            self.changing()?.set_alarm(at_ms.saturating_sub(now_ms)).await?; // storage
         }
         Ok(())
     }
@@ -590,7 +606,7 @@ impl<S: Storage, O: Others> Host for OneAlert<'_, S, O> {
         if let Some(mut saved) = self.saved().await? {
             saved.last_message_until_ms = None;
             let saved = Value::Numbers(saved.write());
-            self.storage.put(vec![("alert".into(), saved)]).await?; // storage
+            self.changing()?.put(vec![("alert".into(), saved)]).await?; // storage
         }
         Ok(())
     }

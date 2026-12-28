@@ -102,9 +102,10 @@ async fn give_to_alert(env: &Env, button: &Button, body: &str) -> Result<Option<
     Ok(Some(pressed.status_code()))
 }
 
-/// Answers a request to `/invite`: a code for the person whose name is in the body (TEL-6). In the body and not in the
-/// address, because addresses end up in logs.
-pub async fn new_code(mut request: Request, env: &Env) -> Result<Response> {
+/// Answers what only the owner may ask: `/invite`, a code for a person (TEL-6), `/remove`, to forget one, and
+/// `/people`, the names of who is connected (TEL-7). A name is in the body and not in the address, because addresses
+/// end up in logs.
+pub async fn from_owner(mut request: Request, env: &Env) -> Result<Response> {
     let [owner, senders] = ["OWNER_SECRET", "SENDERS"].map(|name| {
         let secret = env.secret(name).map(|secret| secret.to_string());
         secret.unwrap_or_default()
@@ -121,12 +122,13 @@ pub async fn new_code(mut request: Request, env: &Env) -> Result<Response> {
     if request.method() != Method::Post {
         return Response::error("method not allowed", 405);
     }
+    let path = request.path();
     let name = request.text().await?;
     let name = name.trim();
-    if !good_name(name) {
+    if path != "/people" && !good_name(name) {
         return Response::error("the body must be a name as in the plan, such as alex", 400);
     }
-    ask(env, "/invite", name).await
+    ask(env, &path, name).await
 }
 
 /// The chat numbers of the people with these names. Whoever hasn't connected is missing.

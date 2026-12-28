@@ -1,6 +1,6 @@
 //! The list of open alerts, and which of them are late (KEEP-2, ENG-10). It holds keys and times only.
 
-use crate::outside::{Failure, Listing, Storage, Value};
+use crate::outside::{refusing, Failure, Listing, Storage, Value};
 use crate::saved::Listed;
 
 /// How late an alert's own timer may be before the check wakes it.
@@ -46,6 +46,7 @@ pub async fn late(storage: &impl Storage, heartbeat: bool) -> Result<Vec<String>
         if cfg!(feature = "test-faults") && open && name.starts_with("open:unchecked-") {
             return Err(Failure("deliberate failure of the check".into()));
         }
+        refusing(&name, now_ms)?;
         if due_ms.saturating_add(GRACE_MS) <= now_ms {
             late.push((due_ms, name, listed.version));
         }
@@ -62,7 +63,7 @@ pub async fn late(storage: &impl Storage, heartbeat: bool) -> Result<Vec<String>
     }
     if heartbeat {
         // Reading can still work when nothing can be written, and then no alert can go on (FAIL-10).
-        storage.put(vec![("checked".into(), Value::Number(now_ms))]).await?;
+        storage.put(vec![("checked".to_owned(), Value::Number(now_ms))]).await?;
         storage.sync().await?;
     }
     let keys = late.iter().filter_map(|(_, name, _)| name.strip_prefix(prefix));

@@ -2,7 +2,10 @@
 
 mod pocket;
 
-use bellrope_cloudflare::pager::{alarm_at, busy, handle, report, retry_at, wake, KEEP_MS, MOST_MESSAGES, RETRY_MS};
+use bellrope_cloudflare::pager::{
+    alarm_at, busy, first_alarm_at, handle, report, retry_at, wake, KEEP_MS, LAST_MESSAGE_EVERY_MS, MOST_MESSAGES,
+    RETRY_MS,
+};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use pocket::{now, Crash, Pocket};
 
@@ -71,7 +74,10 @@ fn everyone_is_contacted_in_order_and_then_told_that_nobody_answered() {
     assert_eq!(status(&host), Some(Status::Unanswered));
     assert_eq!((steps(&host).len(), host.last_messages.get()), (2, 1));
     assert!(host.timers.borrow().is_empty());
+    assert_eq!(host.alarm_ms.get(), Some(30 + LAST_MESSAGE_EVERY_MS));
+    run(&host, 30 + LAST_MESSAGE_EVERY_MS);
     assert_eq!(host.alarm_ms.get(), Some(30 + KEEP_MS), "only its deletion is left");
+    assert_eq!((steps(&host).len(), host.last_messages.get()), (2, 1));
     let place = |step| Place { round: 0, step };
     assert_eq!(
         *host.history.borrow(),
@@ -663,7 +669,7 @@ fn after_a_failed_run_a_timer_that_is_due_sooner_still_fires_in_time() {
     now(wake(&host)).unwrap();
     host.now_ms.set(20);
     now(wake(&host)).unwrap();
-    assert_eq!(steps(&host), [0, 0, 1]);
+    assert_eq!(steps(&host), [0, 1], "nothing went out while no change was possible");
     assert_eq!(now(retry_at(&host)), 20 + RETRY_MS, "nothing is due sooner");
 }
 
@@ -686,6 +692,116 @@ fn an_alert_that_keeps_failing_is_tried_again_until_it_works() {
     assert_eq!(steps(&host), [0, 1]);
 }
 
+/// KEEP-8: the store takes a few changes more, and then refuses all of them for an hour, wherever that begins.
+#[test]
+fn while_the_store_refuses_no_message_is_repeated_and_nobody_is_skipped() {
+    // With a refusal, the last person's message is one that is tried again.
+    for refuses in [None, Some(2)] {
+        'begins: for changes in 0..40 {
+            let host = Pocket::default();
+            host.refuses.borrow_mut().extend(refuses);
+            receive(&host, &plan(&[60_000; 3], None)).unwrap();
+            host.changes_left.set(Some(changes));
+            loop {
+                if host.listed_ms.get().is_none() {
+                    continue 'begins; // Everything was done before the store refused.
+                }
+                host.now_ms.set(host.alarm_ms.take().unwrap().max(host.now_ms.get()));
+                let Ok(next) = now(wake(&host)) else { break };
+                host.alarm_ms.set(next.into_iter().chain(host.alarm_ms.get()).min());
+            }
+            host.refuses.take();
+            let sent = |host: &Pocket| (host.messages.borrow().len(), host.last_messages.get());
+            let before = sent(&host);
+            for _ in 0..120 {
+                host.now_ms.set(host.now_ms.get() + RETRY_MS);
+                assert_eq!(now(wake(&host)), Err(Crash));
+            }
+            assert_eq!(sent(&host), before, "refused after {changes} changes, {refuses:?}");
+
+            host.changes_left.set(None);
+            host.alarm_ms.set(Some(host.now_ms.get()));
+            run(&host, host.now_ms.get() + 60 * 60_000);
+            let mut reached = steps(&host);
+            reached.dedup();
+            assert_eq!(
+                (reached, status(&host)),
+                (vec![0, 1, 2], Some(Status::Unanswered)),
+                "refused after {changes} changes, {refuses:?}"
+            );
+            let taken = host.taken.borrow();
+            let most = (0..3).map(|step| taken.iter().filter(|place| place.step == step).count());
+            assert!(most.max() <= Some(2), "refused after {changes} changes, {refuses:?}");
+            assert!((1..=2).contains(&host.last_messages.get()));
+        }
+    }
+}
+
+/// The sender is told that it failed, and the alert is there all the same. Sending it again joins it (FAIL-4).
+#[test]
+fn an_alert_that_only_the_list_refused_goes_on_and_is_not_started_twice() {
+    let host = Pocket::default();
+    host.changes_left.set(Some(3));
+    assert_eq!(receive(&host, &plan(&[10], None)), Err(Crash));
+    host.changes_left.set(None);
+    run(&host, 5);
+    assert_eq!((steps(&host), status(&host)), (vec![0], Some(Status::Open)));
+    receive(&host, &plan(&[10], None)).unwrap();
+    run(&host, 9);
+    assert_eq!(steps(&host), [0]);
+}
+
+/// How many minutes after a used-up limit is reset the last of `count` alerts goes on, at worst. Each alarm has been
+/// given up, so only the check each minute is left. Their steps ended `overdue_ms` before the reset.
+fn minutes_late(count: usize, overdue_ms: u64) -> u64 {
+    const MINUTE: u64 = 60_000;
+    // The next check comes a whole minute later, half a minute later, or at once.
+    let lateness = [1, MINUTE / 2, MINUTE].map(|after_a_check| {
+        let reset_ms = 180 * MINUTE + after_a_check;
+        let alerts: Vec<_> = (0..count).map(|_| Pocket::default()).collect();
+        for host in &alerts {
+            receive(host, &plan(&[reset_ms - overdue_ms, MINUTE], None)).unwrap();
+            run(host, MINUTE);
+            host.unreadable.set(true);
+            host.changes_left.set(Some(0));
+            host.now_ms.set(reset_ms - 1);
+            for _ in 0..7 {
+                assert_eq!(now(wake(host)), Err(Crash));
+            }
+            host.alarm_ms.set(None);
+            host.unreadable.set(false);
+            host.changes_left.set(None);
+        }
+        let waiting = || alerts.iter().filter(|host| steps(host) == [0]);
+        let mut check_ms = reset_ms.next_multiple_of(MINUTE);
+        loop {
+            // The same rule as in `open_alerts.rs`: a minute late, the oldest first, and 40 at once.
+            let mut late: Vec<_> = alerts
+                .iter()
+                .filter(|host| host.listed_ms.get().is_some_and(|due_ms| due_ms + MINUTE <= check_ms))
+                .collect();
+            late.sort_by_key(|host| host.listed_ms.get());
+            for host in late.into_iter().take(40) {
+                host.now_ms.set(check_ms);
+                now(wake(host)).unwrap();
+            }
+            if waiting().count() == 0 {
+                return check_ms - reset_ms;
+            }
+            check_ms += MINUTE;
+        }
+    });
+    lateness.into_iter().max().unwrap().div_ceil(MINUTE)
+}
+
+/// KEEP-8 and SIM-4: two minutes, and one more for every 40 alerts that are late.
+#[test]
+fn after_a_used_up_limit_every_alert_goes_on_within_minutes() {
+    let counts = [1, 40, 41, 100];
+    assert_eq!(counts.map(|count| minutes_late(count, 60 * 60_000)), [1, 1, 2, 3]);
+    assert_eq!(counts.map(|count| minutes_late(count, 0)), [2, 2, 3, 4]);
+}
+
 #[test]
 fn an_alarm_is_never_set_to_the_time_that_is_running() {
     let now_ms = 100_000;
@@ -699,6 +815,16 @@ fn an_alarm_is_never_set_to_the_time_that_is_running() {
     );
     assert_eq!(alarm_at(Some(now_ms + 9), now_ms + 9, now_ms), None);
     assert_eq!(alarm_at(Some(now_ms + 9), now_ms + 5, now_ms), Some(now_ms + 5));
+}
+
+/// KEEP-8: otherwise a run would send a message without knowing that the store takes changes.
+#[test]
+fn a_run_that_changed_nothing_yet_sets_even_the_same_alarm_again() {
+    let now_ms = 100_000;
+    assert_eq!(first_alarm_at(Some(now_ms + 5), now_ms + 9, now_ms), Some(now_ms + 5));
+    assert_eq!(first_alarm_at(Some(now_ms - 5), now_ms + 9, now_ms), Some(now_ms + 1));
+    assert_eq!(first_alarm_at(Some(now_ms + 9), now_ms + 5, now_ms), Some(now_ms + 5));
+    assert_eq!(first_alarm_at(None, now_ms + 9, now_ms), Some(now_ms + 9));
 }
 
 #[test]

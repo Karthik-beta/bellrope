@@ -30,9 +30,9 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 
 Still open:
 
+- **A full store and a used-up free plan (KEEP-8) are only tested with a store that is told to refuse.** What Cloudflare does then is [taken from its documentation](failures.md#when-storage-is-full-or-a-daily-limit-runs-out).
 - **The heartbeat (KEEP-7) has only been tested with a pretend service.** It is optional, and the sender still has to check until someone answers. [The list of failures](failures.md) says what stays unseen.
-- **Partly shown:** ENG-11 has fixed examples of the alert, its history, its timers, its buttons, the list of open alerts and the list of people. The other saved values are plain texts and lists, and have none.
-- **People:** there is no command that removes a person, or that says who is connected.
+- **Partly shown:** ENG-11 has fixed examples of every saved value but the alert's key and text, which are plain strings that the runtime tests write and read. After going back to a version from before the list of open alerts had versions, the list reads a newer entry as late, so its alert is woken early.
 
 ## Accepted exceptions
 
@@ -44,7 +44,6 @@ These weren't met or shown when Phase 0 closed. They stay open as work.
 - CHK-1: the quick check for a change to the core took about 56 seconds, and the limit is 30. It does less since #46, and hasn't been measured again.
 - CHK-7: a change to documents now needs less than a minute of work in CI, plus the wait for a machine. A failing unit test took about 7 minutes to show, and the limit is 5. Most of that was building the container and waiting for a machine.
 - CHK-6: the check for missing licence headers has no broken example.
-- TST-3 and CHK-3: the deep check passed when it was started by hand. Its first run at night hasn't happened yet.
 - SKL-9: the output of the rollback test wasn't kept, so only its summary shows that no alert was lost.
 - CI-8: Dependabot has opened no pull request yet.
 
