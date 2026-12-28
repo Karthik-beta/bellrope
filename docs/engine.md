@@ -31,7 +31,7 @@ A refused request saves nothing (SEND-5):
 | 429 | This sender started too many alerts. The `Retry-After` header says how many seconds to wait |
 | 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
 
-With a plan of up to 13 steps, repeats included, a sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A longer plan stores more for each alert, so it allows fewer: with the longest, 120 steps, it is 3 at once and 81 a day. A request that joins an open alert counts too. Reading and resolving don't. That uses about a fifth of the free plan's stored rows with [the plan that was measured](#what-1000-alerts-cost). By estimate, one sender stays below the whole of them with every plan. Several busy senders together can still use them up. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
+With a plan of up to 8 steps, repeats included, a sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A longer plan stores more for each alert, so it allows fewer: with the longest, 120 steps, it is 3 at once and 78 a day. A request that joins an open alert counts too. Reading and resolving don't. That uses about a fifth of the free plan's stored rows with [the plan that was measured](#what-1000-alerts-cost). By estimate, one sender stays below the whole of them with every plan. Several busy senders together can still use them up. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
 
 ## What a person gets
 
@@ -39,6 +39,8 @@ Each step sends one Telegram message to one person: the alert's text, its key, a
 
 - **Connecting comes first.** Only the owner can make a code for a name in the plan: `POST /invite`, with `Authorization: Bearer OWNER_SECRET` and the name as the body. The person sends the code to the bot within 15 minutes, and gets a test message (TEL-6). A wrong code gets no reply.
 - **Someone who hasn't connected counts as a refusal.** The next person is contacted at once, and the log says which step it was, without the name.
+- **A refused message is tried again while its step waits** (ENG-6): 30 seconds, 2 minutes, 8 minutes and so on after the step started, and once more when its time is over. The history shows the first refusal and the success, and the log shows every try.
+- **A message that goes out late still leaves time to answer.** If it is late by more than a minute, or by half the step's wait, the wait starts again. So an outage doesn't use up a step.
 - **A button counts only for people in the plan, and only in its own round** (TEL-2, TEL-3). Anyone else reads that nothing changed.
 - **After an answer, the earlier messages of the round show who it was** (TEL-5). Each is changed once. If Telegram refuses, that message keeps its buttons, and the answer still counts.
 - **An open alert keeps the people it started with,** also after a new plan is deployed (PLAN-2). How to reach them is looked up each time.
@@ -55,7 +57,7 @@ Cloudflare's free plan allows 50 requests in one run. A run sends or changes at 
 | ENG-3 | Nobody is skipped: a step starts only when the one before it ran out of time or failed | Proof |
 | ENG-4 | After an alert is acknowledged or resolved, no new contact starts. A message already on its way can still arrive | Model and proof |
 | ENG-5 | A person may be contacted twice for the same step, but never zero times without a record | Model, and crash tests |
-| ENG-6 | If a channel refuses a message, the engine goes to the next step at once. Before the plan repeats or ends, it first waits as long as that step would have waited for an answer | Model, proof and tests |
+| ENG-6 | If a channel refuses a message, the engine goes to the next step at once. Before the plan repeats or ends, it first waits as long as that step would have waited for an answer, and tries the refused message again during that time | Model, proof and tests |
 | ENG-7 | An alert with the same key joins the open one, and doesn't start a second round of contact | Proof |
 | ENG-8 | Every attempt, answer and failure is saved with its time, and can be read later | Proof and tests |
 | ENG-9 | One broken alert, person or stored record never delays another alert (F-16) | Simulation |
@@ -76,7 +78,7 @@ Cloudflare's free plan allows 50 requests in one run. A run sends or changes at 
 | Who may acknowledge? | Anyone in the plan, with a link or button made for that alert | The first person awake can act | Only the person being contacted |
 | Does an acknowledged alert come back? | Yes, if it isn't resolved within a time that the plan sets. Off unless it is set | People fall asleep after pressing a button | Never |
 | What if the same key arrives after the alert ended? | A new alert starts | The problem came back | It is ignored for a while |
-| What if the channel refuses everyone? | The next person is tried at once, but the plan waits before it repeats or ends | A failure of a few seconds can't use up the whole plan. Decided on 27 December 2026 | Repeat at once, or try the same message several times |
+| What if the channel refuses everyone? | The next person is tried at once, but the plan waits before it repeats or ends | A failure of a few seconds can't use up the whole plan. Decided on 27 December 2026. Since 28 December 2026 the refused message is also tried again during that wait, because it can be the only one | Repeat at once, or hold up the next person with more tries |
 | Library or app first? | A library with the smallest app that uses it | The core stays small and provable, and the app shows that it works | Either one alone |
 | First channel? | Telegram | Free, instant, with buttons, and testable without a phone contract | Email: easy, but it doesn't wake anyone |
 | One storage object, or one for each alert? | One for each alert, measured first | One broken alert can't touch another (ENG-9) | One shared object, as in the Phase 0 example. It costs less CPU time |

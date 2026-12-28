@@ -114,7 +114,7 @@ fn started_in_a_day(steps: usize) -> usize {
 
 #[test]
 fn trying_all_day_starts_no_more_than_the_limit() {
-    for steps in [0, 1, 3, 13] {
+    for steps in [0, 1, 3, 8] {
         assert_eq!(
             started_in_a_day(steps),
             600 + 24,
@@ -127,11 +127,11 @@ fn trying_all_day_starts_no_more_than_the_limit() {
 fn a_long_plan_allows_fewer_alerts_so_that_one_sender_never_uses_up_the_day() {
     assert_eq!(
         started_in_a_day(120),
-        81 + 3,
+        78 + 3,
         "a day's share, and what was unused at the start"
     );
     for steps in 1..=120 {
-        let rows = started_in_a_day(steps) * (9 * steps + 31);
+        let rows = started_in_a_day(steps) * (9 * steps + 70);
         assert!(rows < 100_000, "{rows} rows with {steps} steps");
     }
 }

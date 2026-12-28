@@ -169,10 +169,10 @@ impl World {
             );
         }
         let mut sent = BTreeMap::new();
-        for place in self.host.messages.borrow().iter() {
+        for place in self.host.taken.borrow().iter() {
             *sent.entry((place.round, place.step)).or_insert(0) += 1;
         }
-        // Only a crash repeats a message (ENG-5).
+        // Only a crash repeats a message that a person has (ENG-5). A refused one reached nobody.
         let repeats: usize = sent.values().map(|count| count - 1).sum();
         assert!(repeats <= self.crashes, "seed {seed}: {repeats} repeated messages");
     }

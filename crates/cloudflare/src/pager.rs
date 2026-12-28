@@ -53,6 +53,7 @@ pub trait Host {
     async fn load(&self) -> Result<Option<(Alert, Plan)>, Self::Error>;
     /// Saves the alert, its plan and a line of its history together, or none of them. When the alert
     /// becomes unanswered, the same change notes that the last message is due, for [`LAST_MESSAGE_FOR_MS`] from now (PLAN-5).
+    /// Any other change notes that none is due.
     async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<(), Self::Error>;
     /// Adds a timer. The same timer set again moves.
     async fn set_timer(&self, timer: Timer, due_ms: u64) -> Result<(), Self::Error>;
@@ -156,6 +157,19 @@ fn unused(round: u64) -> Alert {
 /// Returns the host's error. Nothing is lost, and the whole run can be repeated.
 pub async fn wake<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     let mut left = MOST_MESSAGES;
+    // Before the timers, so that a refused step gets a last try when its time is over.
+    let waiting = refused(host).await?;
+    // Not in the run right after the refusal.
+    let ready = |(_, started_ms, wait_ms): &(Place, u64, u64)| {
+        host.now_ms() >= started_ms.saturating_add(RETRY_MS.min(*wait_ms))
+    };
+    if let Some((place, ..)) = waiting.filter(ready) {
+        left -= 1;
+        if host.contact(place).await {
+            allow_time(host, place).await?;
+            handle(host, None, Event::Taken(place)).await?;
+        }
+    }
     loop {
         // First, because a run that comes late would otherwise time out a step whose message never went out.
         left = send(host, left).await?;
@@ -246,8 +260,15 @@ pub async fn report<H: Host>(host: &H) -> Result<Option<u64>, H::Error> {
     } else {
         let again = host.last_message_until().await?;
         let again = again.map(|until_ms| until_ms.min(host.now_ms().saturating_add(LAST_MESSAGE_EVERY_MS)));
+        let retry = refused(host).await?.and_then(|(_, started_ms, wait_ms)| {
+            // After 30 seconds, 2 minutes, 8 minutes and so on, because each try costs stored rows.
+            let mut tries = std::iter::successors(Some(RETRY_MS), |after_ms| after_ms.checked_mul(4));
+            let after_ms = tries.find(|after_ms| started_ms.saturating_add(*after_ms) > host.now_ms())?;
+            // The last try comes when the step's time is over.
+            Some(started_ms.saturating_add(after_ms.min(wait_ms)))
+        });
         let timers = host.timers().await?.into_iter().map(|(due_ms, _)| due_ms);
-        timers.chain(again).min()
+        timers.chain(again).chain(retry).min()
     };
     host.list_open(next).await?;
     Ok(next)
@@ -262,6 +283,7 @@ async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
             break;
         };
         left -= 1;
+        allow_time(host, place).await?;
         let event = if host.contact(place).await {
             Event::Taken(place)
         } else {
@@ -271,6 +293,44 @@ async fn send<H: Host>(host: &H, mut left: u32) -> Result<u32, H::Error> {
         handle(host, None, event).await?;
     }
     Ok(left)
+}
+
+/// Starts the wait of a step again if its message goes out late. Otherwise an outage, or a refusal that lasted, would
+/// leave the person no time to answer.
+async fn allow_time<H: Host>(host: &H, place: Place) -> Result<(), H::Error> {
+    let Some((started_ms, wait_ms)) = time_of(host, place).await? else {
+        return Ok(());
+    };
+    let now_ms = host.now_ms();
+    if now_ms.saturating_sub(started_ms) > LOST_MS.min(wait_ms / 2) {
+        host.set_timer(Timer::Step(place), now_ms.saturating_add(wait_ms))
+            .await?;
+    }
+    Ok(())
+}
+
+/// When the wait of a step started, and how long it is.
+async fn time_of<H: Host>(host: &H, place: Place) -> Result<Option<(u64, u64)>, H::Error> {
+    let timers = host.timers().await?;
+    let due_ms = timers.iter().find(|(_, timer)| *timer == Timer::Step(place));
+    let saved = host.load().await?;
+    let wait_ms = saved.and_then(|(_, plan)| plan.waits_ms.get(place.step as usize).copied());
+    Ok(due_ms
+        .zip(wait_ms)
+        .map(|((due_ms, _), wait_ms)| (due_ms.saturating_sub(wait_ms), wait_ms)))
+}
+
+/// The step that waits although its message was refused, when it started and how long it waits. The channel gets
+/// the message again during that time (ENG-6).
+async fn refused<H: Host>(host: &H) -> Result<Option<(Place, u64, u64)>, H::Error> {
+    let Some((alert, _)) = host.load().await? else {
+        return Ok(None);
+    };
+    if alert.status != Status::Open || !alert.refused || alert.sent {
+        return Ok(None);
+    }
+    let time = time_of(host, alert.place).await?;
+    Ok(time.map(|(started_ms, wait_ms)| (alert.place, started_ms, wait_ms)))
 }
 
 /// The step whose message the channel hasn't taken yet.

@@ -44,6 +44,8 @@ pub struct Pocket {
     pub refuses: RefCell<BTreeSet<u32>>,
     /// Every message that the channel was given.
     pub messages: RefCell<Vec<Place>>,
+    /// Those that it took, so that a person has them.
+    pub taken: RefCell<Vec<Place>>,
     /// How many earlier messages still have to show an answer, and how many were changed.
     pub unshown: Cell<u32>,
     pub shown: Cell<u32>,
@@ -88,10 +90,9 @@ impl Host for Pocket {
         *self.saved.borrow_mut() = Some((alert, plan.clone()));
         self.history.borrow_mut().push((entry, at));
         self.changed_ms.set(Some(self.now_ms.get()));
-        if alert.status == Status::Unanswered {
-            self.last_message_until_ms
-                .set(Some(self.now_ms.get() + LAST_MESSAGE_FOR_MS));
-        }
+        let ended = alert.status == Status::Unanswered;
+        self.last_message_until_ms
+            .set(ended.then(|| self.now_ms.get() + LAST_MESSAGE_FOR_MS));
         if stop.is_some() {
             Err(Crash)
         } else {
@@ -133,7 +134,11 @@ impl Host for Pocket {
 
     async fn contact(&self, place: Place) -> bool {
         self.messages.borrow_mut().push(place);
-        !self.refuses.borrow().contains(&place.step)
+        let taken = !self.refuses.borrow().contains(&place.step);
+        if taken {
+            self.taken.borrow_mut().push(place);
+        }
+        taken
     }
 
     async fn show_answer(&self, most: u32) -> u32 {

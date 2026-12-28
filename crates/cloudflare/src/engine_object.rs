@@ -409,13 +409,14 @@ impl Host for CloudflareHost<'_> {
 
     async fn save(&self, alert: Alert, plan: &Plan, entry: Entry, at: Place) -> Result<()> {
         let before = self.saved().await?;
-        let (until_ms, lines) = before.map_or((None, 0), |saved| (saved.last_message_until_ms, saved.lines));
+        let lines = before.map_or(0, |saved| saved.lines);
         let at_ms = self.now_ms();
         let ended = alert.status == Status::Unanswered;
         let saved = Saved {
             alert,
             plan: plan.clone(),
-            last_message_until_ms: ended.then(|| at_ms.saturating_add(LAST_MESSAGE_FOR_MS)).or(until_ms),
+            // A new round drops the last message of the one before, which would say that nobody is contacted.
+            last_message_until_ms: ended.then(|| at_ms.saturating_add(LAST_MESSAGE_FOR_MS)),
             lines: lines.saturating_add(1),
             changed_ms: if cfg!(feature = "test-faults") && self.key.starts_with("old-") {
                 // Two seconds are left of the 30 days.

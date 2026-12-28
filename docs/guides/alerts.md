@@ -67,5 +67,5 @@ The answer has `"status":"resolved"`. An alert that already ended as `unanswered
 | 404 | There is no alert with this key, or the address is wrong | Correct the key or the address |
 | 405 | The address doesn't take this kind of request | Use the commands above |
 | 413 | The text is too long | Shorten it. Nothing was saved |
-| 429 | You started too many alerts: 25 at once, then one every 144 seconds, or fewer if the plan has more than 13 steps | Wait as many seconds as the header `Retry-After` says, then send it again |
+| 429 | You started too many alerts: 25 at once, then one every 144 seconds, or fewer if the plan has more than 8 steps | Wait as many seconds as the header `Retry-After` says, then send it again |
 | 500 | The alert can't be read or saved | It wasn't accepted. Send it again, and find another way if that fails too |
