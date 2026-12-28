@@ -44,7 +44,7 @@ pub struct OneAlert<'a, S, O> {
     /// Who answers in this request, as the earlier messages will show it.
     who: String,
     /// The people that were looked up, and who of them has connected in which chat.
-    chats: RefCell<Option<(Vec<String>, BTreeMap<String, i64>)>>,
+    chats: RefCell<(Vec<String>, BTreeMap<String, i64>)>,
     /// Whether this event has changed the storage already.
     changed: Cell<bool>,
 }
@@ -60,7 +60,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             object_id,
             opening: None,
             who: "the sender".into(),
-            chats: RefCell::new(None),
+            chats: RefCell::default(),
             changed: Cell::new(false),
         }
     }
@@ -236,11 +236,11 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
     /// The chat numbers of these people, if they have connected. Asked once in each run, and again if the alert starts
     /// over with another plan meanwhile.
     async fn chats(&self, names: &[String]) -> Result<BTreeMap<String, i64>, Failure> {
-        if let Some((_, chats)) = self.chats.borrow().as_ref().filter(|(of, _)| of == names) {
-            return Ok(chats.clone());
+        if self.chats.borrow().0 == names {
+            return Ok(self.chats.borrow().1.clone());
         }
         let found = self.others.people(names).await?; // others
-        self.chats.replace(Some((names.to_vec(), found.clone())));
+        self.chats.replace((names.to_vec(), found.clone()));
         Ok(found)
     }
 
