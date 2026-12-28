@@ -47,7 +47,7 @@ if (isMain(import.meta.url)) {
         encoding: "utf8",
         maxBuffer: 1 << 28,
         // More than the 1,200 that run in CI, so that the list also shows which bugs need more.
-      env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target"), BELLROPE_PAGER_SEEDS: "10000" },
+        env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target"), BELLROPE_PAGER_SEEDS: "10000" },
       },
     );
     return { failed: run.status !== 0, output: run.stdout + run.stderr };

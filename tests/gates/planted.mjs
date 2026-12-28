@@ -82,8 +82,8 @@ export const PLANTED = [
   {
     bug: 'KEEP-2: "accepted" is said before the list of open alerts knows it',
     file: "crates/cloudflare/src/alert.rs",
-    find: "        report(self).await?; // others\n        self.describe().await",
-    put: "        self.describe().await",
+    find: "            report(self).await?; // others\n",
+    put: "",
   },
   {
     bug: "TEL-1: a stranger can answer",
