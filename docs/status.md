@@ -4,7 +4,7 @@
 
 **Plan:** [Phase 1](prd.md#phase-1-plan) has eleven milestones, 8 to 18. Milestones 8 to 14 are done. Milestone 18 has started, and comes before the exit check in 17. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
 
-**What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
+**What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. The owner can list who is connected and remove a person (TEL-7). All of this is deployed for tests. [#103](https://github.com/Karthik-beta/bellrope/pull/103) and [#105](https://github.com/Karthik-beta/bellrope/pull/105) were deployed on 28 December 2026, and after each a test alert was opened, taken by Telegram and resolved. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
 **Next:** follow [the install guide](guides/install.md) in an empty account (milestone 16), and test with two people (milestone 15). Both wait for the maintainer, as listed below. [The demo](guides/demo.md) is built.
 
@@ -19,7 +19,7 @@
 
 ## What the review of Phase 1 found
 
-On 28 December 2026, every requirement and promise was compared with its test, proof or measurement. These problems were found and fixed the same day:
+On 28 December 2026, every requirement and promise was compared with its test, proof or measurement. These problems were found, by the review or by the tests and models that followed it, and fixed the same day:
 
 | Problem | Fixed in |
 | --- | --- |
@@ -27,6 +27,10 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 | One short failure at Telegram could use up a plan's last contact, a late message left no time to answer, and an old last message could be sent about an open alert | [#73](https://github.com/Karthik-beta/bellrope/pull/73) |
 | An alert was accepted although nobody in its plan was connected, and a key that is reused all day got more expensive to read | [#74](https://github.com/Karthik-beta/bellrope/pull/74) |
 | Two runs could send the same message when Telegram answered slowly, a message sent during an answer was missing from the history, and the check each minute could delete an earlier alarm | [#78](https://github.com/Karthik-beta/bellrope/pull/78) |
+| A late call to the list of open alerts could take an open alert off it, or delay it | [#96](https://github.com/Karthik-beta/bellrope/pull/96) |
+| A message could go out after someone had answered, or about an earlier round after the same key had started again | [#103](https://github.com/Karthik-beta/bellrope/pull/103) |
+| While storage refused every change, a message that Telegram had taken could go out again at every try, and a sender could get an error without a reason | [#105](https://github.com/Karthik-beta/bellrope/pull/105) |
+| An earlier message could take over the text of a new alert with the same key | [#106](https://github.com/Karthik-beta/bellrope/pull/106) |
 
 Still open:
 
