@@ -1,8 +1,8 @@
 // Checks the Quint model: types, their tests, random histories, and every reachable state (PRF-6).
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { isMain, report, root } from "./lib.mjs";
+import { isMain, read, report, root } from "./lib.mjs";
 
 const SPEC = "spec/engine.qnt";
 const INVARIANT = "--invariant=safe";
@@ -33,6 +33,44 @@ export function quintEnvironment() {
   return { QUINT_HOME: home, PATH: `${join(root, "node_modules", ".bin")}${delimiter}${process.env.PATH ?? ""}` };
 }
 
+/**
+ * The properties that make up `safe`, each with its line in the model.
+ * @param {string} spec
+ * @returns {Map<string, number>}
+ */
+export function properties(spec) {
+  const names = [...(spec.match(/^ *val safe = all \{([^}]*)\}/m)?.[1] ?? "").matchAll(/\w+/g)].map(([name]) => name);
+  const all = spec.split("\n");
+  return new Map(names.map((name) => [name, all.findIndex((line) => line.trim().startsWith(`val ${name} =`)) + 1]));
+}
+
+/**
+ * Names the broken property and the shortest way there. The first check only says that something in `safe` is broken.
+ * @param {string} quint
+ * @param {NodeJS.ProcessEnv & { QUINT_HOME: string }} env
+ * @param {string} main the module that was checked
+ */
+function explain(quint, env, main) {
+  const known = properties(read(SPEC));
+  const file = join(env.QUINT_HOME, "trace_0.itf.json");
+  rmSync(file, { force: true });
+  // Quint keeps the best traces it finds, and puts the shortest violation first.
+  const search = ["--n-traces=50", "--max-samples=20000", "--max-steps=25", "--mbt"];
+  // Fixed, because the broken example of PRF-6 needs this search to find its violation every time, on any machine.
+  const fixed = ["--seed=1", "--n-threads=1"];
+  const out = `--out-itf=${join(env.QUINT_HOME, "trace_{seq}.itf.json")}`;
+  const step = ["run", SPEC, `--main=${main}`, ...search, ...fixed, out, "--invariants", ...known.keys()];
+  const { stdout } = spawnSync(process.execPath, [quint, ...step], { cwd: root, env, encoding: "utf8" });
+  const broken = [...known].filter(([name]) => new RegExp(`❌ ${name}$`, "m").test(stdout));
+  if (broken.length === 0 || !existsSync(file))
+    return ["No property is named, because a second search found no violation"];
+  const { states } = /** @type {{ states: Record<string, unknown>[] }} */ (JSON.parse(readFileSync(file, "utf8")));
+  return [
+    ...broken.map(([name, line]) => `Broken property: ${name} (${SPEC}:${line})`),
+    `Shortest trace found: ${states.map((state) => state["mbt::actionTaken"]).join(", ")}`,
+  ];
+}
+
 if (isMain(import.meta.url)) {
   const env = { ...process.env, ...quintEnvironment() };
   const steps = [
@@ -47,7 +85,8 @@ if (isMain(import.meta.url)) {
     const run = spawnSync(process.execPath, [quint, ...step], { cwd: root, env, encoding: "utf8" });
     console.log(run.stdout);
     if (run.status !== 0) {
-      report([`quint ${step.join(" ")}`, run.stderr]);
+      const main = step.find((arg) => arg.startsWith("--main="))?.slice("--main=".length) ?? "";
+      report([`quint ${step.join(" ")}`, run.stderr, ...(step.includes(INVARIANT) ? explain(quint, env, main) : [])]);
       break;
     }
   }

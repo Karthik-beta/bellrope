@@ -1,9 +1,10 @@
-// Runs the project's checks. Usage: check.mjs fast | full [--group NAME] | only NAME | jobs
+// Runs the project's checks. Usage: check.mjs fast [--json] | full [--group NAME] | only NAME | jobs
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { changedFiles, isMain, read, root } from "./lib.mjs";
 import { quintEnvironment } from "./model.mjs";
+import { failuresOf, localReport } from "./report.mjs";
 
 const { coverage } = /** @type {{ coverage: { corePercent: number } }} */ (JSON.parse(read("budgets.json")));
 const PACKAGES = /^(Cargo\.|crates\/[^/]+\/Cargo\.toml|package\.json|pnpm-|deny\.toml|fuzz\/Cargo\.|budgets\.json)/;
@@ -25,7 +26,7 @@ const SHARED = /^(tools\/|mise\.|\.devcontainer\/|\.github\/workflows\/)/;
 const TEXT = /^(docs|LICENSES)\/|^([\w-]+\.(md|cff)|LICENSE-[\w-]+|REUSE\.toml|\.editorconfig)$/;
 
 /**
- * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean, env?: () => Record<string, string>, packages?: boolean, parts?: number }} Check
+ * @typedef {{ name: string, group: string, run: string[], fix: string, files?: RegExp, quick?: string[], slow?: boolean, env?: () => Record<string, string>, packages?: boolean, parts?: number, kind?: import("./report.mjs").Kind, reproduce?: string, docs?: string }} Check
  */
 
 /**
@@ -33,6 +34,7 @@ const TEXT = /^(docs|LICENSES)\/|^([\w-]+\.(md|cff)|LICENSE-[\w-]+|REUSE\.toml|\
  * `slow` checks run only in CI. `packages` marks a check that uses the JavaScript packages.
  * `parts` splits a check over that many jobs of CI. The script gets `--part=K/N`, and does its share.
  * The `documents` and `scripts` groups run in a small container, so that they answer first (CHK-7).
+ * `kind`, `reproduce` and `docs` are for the report. Without them, a check is a rule that `check:one` repeats.
  * `quick` replaces the command in the fast check. For proofs, it skips proving Verus's own library again.
  * @type {Check[]}
  */
@@ -41,6 +43,7 @@ export const CHECKS = [
   {
     name: "commits",
     group: "documents",
+    docs: "CONTRIBUTING.md#commit-messages",
     run: ["node", "tools/commits.mjs"],
     fix: "Reword the commit: git commit --amend, or git rebase",
   },
@@ -54,6 +57,7 @@ export const CHECKS = [
   {
     name: "self-tests",
     group: "documents",
+    kind: "test",
     run: ["node", "--test", "--test-reporter=dot", "tools/*.test.mjs"],
     fix: "Correct the script, not its test",
   },
@@ -67,6 +71,9 @@ export const CHECKS = [
   {
     name: "honesty",
     group: "documents",
+    // CI also reads the pull request's text.
+    reproduce: 'PR_BODY="$(gh pr view --json body --jq .body)" mise run check:one -- honesty',
+    docs: "CONTRIBUTING.md#pull-requests",
     run: ["node", "tools/honesty.mjs"],
     fix: "Restore the test or give the reason. For the pull request's text, run: node tools/honesty.mjs list",
   },
@@ -107,6 +114,7 @@ export const CHECKS = [
   {
     name: "unit",
     group: "rust",
+    kind: "test",
     // The tests replay the Quint models, with the Quint from the JavaScript packages.
     files: /^(crates\/|Cargo\.|spec\/|package\.json|pnpm-)/,
     run: [
@@ -128,6 +136,7 @@ export const CHECKS = [
   {
     name: "architecture",
     group: "rust",
+    docs: "ARCHITECTURE.md",
     files: RUST,
     run: ["node", "tools/architecture.mjs"],
     fix: "Move the code to the adapter. The core decides, and never acts",
@@ -142,6 +151,7 @@ export const CHECKS = [
   {
     name: "coverage",
     group: "proof",
+    kind: "test",
     files: CORE,
     slow: true,
     run: [
@@ -240,6 +250,8 @@ export const CHECKS = [
   {
     name: "model",
     group: "proof",
+    kind: "proof",
+    docs: "docs/engine.md",
     files: MODEL,
     slow: true,
     packages: true,
@@ -249,6 +261,8 @@ export const CHECKS = [
   {
     name: "journey",
     group: "journey",
+    kind: "test",
+    docs: "docs/guides/recipes.md#run-the-worker",
     files: JOURNEY,
     slow: true,
     packages: true,
@@ -259,6 +273,7 @@ export const CHECKS = [
   {
     name: "mutants",
     group: "mutants",
+    kind: "test",
     files: RUST,
     slow: true,
     parts: 3,
@@ -268,6 +283,7 @@ export const CHECKS = [
   {
     name: "gates",
     group: "gates",
+    kind: "test",
     files: GATED,
     slow: true,
     parts: 3,
@@ -278,6 +294,8 @@ export const CHECKS = [
   {
     name: "proof",
     group: "proof",
+    kind: "proof",
+    docs: "docs/guides/recipes.md#add-a-proof",
     files: CORE,
     run: ["node", "tools/proofs.mjs"],
     quick: ["node", "tools/proofs.mjs", "--quick"],
@@ -333,6 +351,17 @@ export const tail = (log, most = 34) =>
     .map((line) => line.slice(0, 300))
     .join("\n");
 
+/**
+ * @param {Check} check
+ * @param {string[]} run
+ */
+function start(check, [command = "", ...args]) {
+  const env = { ...process.env, ...check.env?.() };
+  const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
+  const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;
+  return { failed: result.status !== 0, log };
+}
+
 /** @param {string[]} args */
 function main([mode, flag, group]) {
   if (mode === "jobs") {
@@ -353,23 +382,44 @@ function main([mode, flag, group]) {
     selected = [];
   }
   if (!selected.length) {
-    console.error("Usage: check.mjs fast | full [--group NAME] | only NAME | jobs");
+    console.error("Usage: check.mjs fast [--json] | full [--group NAME] | only NAME | jobs");
     process.exit(2);
   }
 
+  const json = mode === "fast" && flag === "--json";
   const started = Date.now();
   mkdirSync(join(root, ".logs"), { recursive: true });
-  for (const { name, run: complete, quick, fix, env: extra } of selected) {
-    const run = mode !== "full" && quick ? quick : complete;
-    const env = { ...process.env, ...extra?.() };
-    const [command = "", ...args] = run;
-    const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", maxBuffer: 1 << 28 });
-    const log = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`;
+  /** For the report of CI. The name stays in the file if the job is stopped.
+   * @param {string | null} running
+   * @param {import("./report.mjs").Failure[]} [failures] */
+  const save = (running, failures = []) => {
+    if (mode === "full") writeFileSync(join(root, ".logs", "result.json"), JSON.stringify({ running, failures }));
+  };
+  for (const check of selected) {
+    const { name, quick, fix } = check;
+    save(name);
+    const run = mode !== "full" && quick ? quick : check.run;
+    const began = Date.now();
+    const { failed, log } = start(check, run);
     writeFileSync(join(root, ".logs", `${name}.log`), log);
-    if (result.status !== 0) {
-      console.error(`FAILED ${name}: ${run.join(" ")}\n${tail(log)}\nFix: ${fix}\nFull log: .logs/${name}.log`);
-      process.exit(1);
-    }
+    if (!failed) continue;
+    // shortcut: a test that takes over a minute isn't repeated, so nothing says that it is flaky. Raise this if that hides one.
+    const flaky = mode === "full" && check.kind === "test" && Date.now() - began < 60_000 && !start(check, run).failed;
+    const failures = failuresOf(
+      flaky
+        ? { ...check, kind: "flaky", fix: "It passed when it was repeated. Find what changes between two runs" }
+        : check,
+      log,
+    );
+    save(null, failures);
+    if (json) console.log(JSON.stringify(localReport(failures), null, 2));
+    else console.error(`FAILED ${name}: ${run.join(" ")}\n${tail(log)}\nFix: ${fix}\nFull log: .logs/${name}.log`);
+    process.exit(1);
+  }
+  save(null);
+  if (json) {
+    console.log(JSON.stringify(localReport([]), null, 2));
+    return;
   }
   const left = CHECKS.filter(({ name }) => !selected.some((check) => check.name === name)).map((check) => check.name);
   const rest = left.length ? `. Not run, left for CI: ${left.join(", ")}` : "";

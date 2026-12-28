@@ -24,11 +24,16 @@ export function problem(message) {
 
 if (isMain(import.meta.url)) {
   const file = process.argv[2];
-  const messages = file
-    ? [readFileSync(file, "utf8")]
-    : git("log", "--no-merges", "--format=%B%x00", `${base()}..HEAD`)
+  const problems = file
+    ? [problem(readFileSync(file, "utf8"))]
+    : git("log", "--no-merges", "--format=%h %B%x00", `${base()}..HEAD`)
         .split("\0")
         .map((text) => text.trim())
-        .filter(Boolean);
-  report(messages.map(problem).filter((found) => found !== undefined));
+        .filter(Boolean)
+        .map((text) => {
+          const at = text.indexOf(" ");
+          const found = problem(text.slice(at + 1));
+          return found && `${text.slice(0, at)}: ${found}`;
+        });
+  report(problems.filter((found) => found !== undefined));
 }

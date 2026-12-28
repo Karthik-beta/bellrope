@@ -41,8 +41,16 @@ description = "Full check, as run by CI"
 run = "node tools/check.mjs full"
 
 [tasks."check:fast"]
-description = "Check only what changed"
+description = "Check only what changed. With -- --json, print the report that CI makes"
 run = "node tools/check.mjs fast"
+
+[tasks.explain]
+description = "Print what broke in the latest CI run of a pull request, as JSON: mise run explain -- PR"
+run = "node tools/report.mjs explain"
+
+[tasks.land]
+description = "For the maintainer: update, wait for CI and merge, one pull request at a time: mise run land -- PR..."
+run = "node tools/land.mjs"
 
 [tasks."check:one"]
 description = "Run one check by its name: mise run check:one -- unit"

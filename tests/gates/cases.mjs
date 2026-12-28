@@ -437,7 +437,7 @@ export const CASES = [
     file: "spec/engine.qnt",
     find: "place == here(alert)) change(advanced(alert), Set(place), sending, after",
     put: "place._1 == alert.round) change(advanced(alert), Set(place), sending, after",
-    expect: /violation|FAILED|failed/,
+    expect: /Broken property: \w+ \(spec\/engine\.qnt:\d+\)/,
   },
   {
     rule: "SKL-1 open endpoint",

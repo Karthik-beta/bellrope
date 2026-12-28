@@ -15,6 +15,7 @@ const COMMANDS = [
     /\bgh\b[^;&|\n]*\bpr\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*merge\b|\/pulls\/\d+\/merge\b|\bmergePullRequest\b/,
     "Only the maintainer merges",
   ],
+  [/\bmise\b[^;&|\n]*\sland\b|\bnode\b[^;&|\n]*\bland\.mjs\b/, "Only the maintainer merges"],
   [/\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:[\s:]|refs\/heads\/)main\b/, "Only the maintainer changes main"],
   [/\bwrangler(?:\.js)?\b[^;&|\n]*\s(?:deploy|rollback|delete|secret|versions)\b/, "Only the maintainer deploys"],
   [
