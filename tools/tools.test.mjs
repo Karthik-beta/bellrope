@@ -338,7 +338,7 @@ test("form is only a hint for a pull request from outside, and the rest still co
   assert.deepEqual(formal(["x"]), ["x"]);
   process.env.GUEST = "true";
   assert.deepEqual(formal(["x"]), []);
-  assert.deepEqual(shown.mock.calls[0]?.arguments, ["::notice title=Only a hint, nothing to fix::x"]);
+  assert.deepEqual(shown.mock.calls[0]?.arguments, ["::notice title=Only a hint. The maintainer takes care of it::x"]);
 });
 
 test("a failure stays within 40 lines", () => {
