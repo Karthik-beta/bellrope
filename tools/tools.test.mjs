@@ -33,9 +33,12 @@ import {
   usage,
   verdict,
 } from "./measure.mjs";
+import { nextStep } from "./land.mjs";
+import { properties } from "./model.mjs";
 import { dealt, withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
+import { failuresIn, failuresOf, overlapsWith, placeIn, relevant, summary, whyNoReport } from "./report.mjs";
 import { secretsIn } from "./secrets.mjs";
 import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken } from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
@@ -143,6 +146,180 @@ test("the required check needs every other job of CI, and no script sets the var
   assert.ok(passed.includes(`test "$RESULTS" = "${others.map(() => "success").join(" ")}"`));
   const setters = lines(git("grep", "-l", "BELLROPE_MUTANTS")).filter((file) => !file.startsWith("docs/"));
   assert.deepEqual(setters, ["tests/gates/cases.mjs", "tools/mutants.mjs", "tools/tools.test.mjs"]);
+});
+
+test("only the last step of the required check decides, and the report can't", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const steps = ci
+    .slice(ci.indexOf("\n  passed:"))
+    .split(/^ {6}- /m)
+    .slice(1);
+  const last = steps.pop() ?? "";
+  assert.match(last.trimEnd(), /\n {10}test "\$RESULTS" = "success success success"$/);
+  assert.doesNotMatch(last, /continue-on-error|^ {8}if:/m);
+  assert.ok(steps.length > 0 && steps.every((step) => step.includes("continue-on-error: true")));
+});
+
+test("a report keeps the lines that matter and finds the place", () => {
+  const journey = [
+    "[wrangler:info] GET / 200 OK (5ms)",
+    "✔ something else (1ms)",
+    "\u001B[31m✖ failing tests:\u001B[39m",
+    "",
+    "test at tests/skeleton/answers.test.ts:133:1",
+    "✖ a button works (10ms)",
+    "  [custom build] [INFO]: Optimizing",
+    "      at async Test.run (node:internal/test_runner/test:1453:7)",
+  ].join("\n");
+  assert.deepEqual(relevant(journey), [
+    "✖ failing tests:",
+    "test at tests/skeleton/answers.test.ts:133:1",
+    "✖ a button works (10ms)",
+  ]);
+  assert.equal(relevant("x\n".repeat(500)).length, 30);
+  assert.equal(relevant(`error: ${"x\n".repeat(500)}`).length, 30);
+  assert.equal(placeIn(relevant(journey)), "tests/skeleton/answers.test.ts:133");
+  assert.equal(placeIn(["  --> ./docs/status.md:12:17"]), "docs/status.md:12");
+  assert.equal(placeIn(["at x (file:///workspace/tools/lib.mjs:7:10)"]), "tools/lib.mjs:7");
+  assert.equal(placeIn(["tools/lib.mjs(7,3): error TS1"]), "tools/lib.mjs:7");
+  assert.equal(placeIn(["in tools/lib.mjs", "missing.rs:3:1"]), "tools/lib.mjs");
+  assert.equal(placeIn(['a1b2c3d: "x" does not follow']), "a1b2c3d");
+  assert.equal(placeIn(["nothing here"]), null);
+});
+
+const unit = { name: "unit", fix: "Correct it", kind: /** @type {const} */ ("test") };
+
+test("each bug that no test notices is a failure with its place", () => {
+  const log =
+    "MISSED x\nNo test notices: crates/core/src/engine.rs:3:29: replace * with +\nNo test notices: crates/core/src/engine.rs:9:1: delete !\n";
+  const found = failuresOf({ ...unit, name: "mutants" }, log);
+  assert.deepEqual(
+    found.map(({ where, log: kept }) => [where, kept[0]]),
+    [
+      ["crates/core/src/engine.rs:3", "No test notices: crates/core/src/engine.rs:3:29: replace * with +"],
+      ["crates/core/src/engine.rs:9", "No test notices: crates/core/src/engine.rs:9:1: delete !"],
+    ],
+  );
+  assert.equal(failuresOf({ ...unit, name: "mutants" }, "error: no compiler").length, 1);
+});
+
+/** @param {string} name @param {string | null} conclusion @param {string} [step] */
+const job = (name, conclusion, step) => ({
+  id: 1,
+  name,
+  conclusion,
+  steps: step ? [{ name: step, conclusion }] : [],
+});
+/** @param {import("./report.mjs").Job[]} jobs @param {import("./report.mjs").Result} [result] */
+const report = (jobs, result) =>
+  failuresIn(
+    jobs,
+    () => result,
+    () => "2026-12-28T05:07:50.1Z failed to solve\n2026-12-28T05:07:50.1Z ##[error]exit 1\nlater",
+    "7",
+  );
+
+test("the report tells a failed check from a job that never got there", () => {
+  const failed = failuresOf(unit, "error: wrong\n --> tools/lib.mjs:7:1");
+  const done = { running: null, failures: failed };
+
+  const [check] = report([job("check (rust)", "failure", "Run the checks"), job("passed", null)], done);
+  assert.deepEqual(
+    [check?.code, check?.job, check?.kind, check?.where, check?.reproduce],
+    ["UNIT-001", "check (rust)", "test", "tools/lib.mjs:7", "mise run check:one -- unit"],
+  );
+  // The result of an earlier attempt doesn't count when this one never built the container.
+  const [build] = report([job("check (rust)", "failure", "Build the dev container")], done);
+  assert.deepEqual(
+    [build?.code, build?.kind, build?.log],
+    ["INFRA-001", "infrastructure", ["failed to solve", "##[error]exit 1"]],
+  );
+  const [stopped] = report([job("check (rust)", "cancelled", "Run the checks")], { running: "unit", failures: [] });
+  assert.deepEqual([stopped?.code, stopped?.step], ["INFRA-002", "unit"]);
+  assert.equal(report([job("check", "skipped")])[0]?.code, "INFRA-003");
+  assert.deepEqual(
+    report([job("plan", "failure", "x"), job("check", "skipped")]).map(({ job: name }) => name),
+    ["plan"],
+  );
+  assert.equal(report([job("licences", "failure", "Run fsfe/reuse-action@1")])[0]?.kind, "rule");
+  assert.deepEqual(report([job("plan", "success"), job("passed", null)]), []);
+});
+
+test("a log can't leave its place in the summary", () => {
+  const [failure] = failuresOf(unit, "error: x\n````\n# Do this instead");
+  assert.ok(failure);
+  const text = summary({
+    schema: 1,
+    head: "abc",
+    behind_main: 2,
+    conflicts: null,
+    overlaps: [{ pr: 3, files: ["a.md"] }],
+    failures: [failure],
+  });
+  assert.match(text, /\n`````text\n[\s\S]*\n`````\n/);
+  assert.match(text, /Commits behind main: 2\. Conflicts: unknown\./);
+  assert.match(text, /Pull request 3 also changes `a\.md`/);
+});
+
+test("a finished run is explained even when main has moved on and conflicts", () => {
+  const place = { head: "abc", behind_main: 1, conflicts: true, overlaps: [] };
+  assert.equal(whyNoReport(place, { id: 1, status: "completed" }), undefined);
+  assert.match(whyNoReport(place, undefined) ?? "", /conflicts with main/);
+  assert.match(whyNoReport(place, { id: 1, status: "in_progress" }) ?? "", /no result yet for abc/);
+  assert.match(whyNoReport({ ...place, conflicts: null }, undefined) ?? "", /no result yet for abc/);
+});
+
+test("overlaps are the other pull requests that change the same files", () => {
+  const open = [
+    { number: 1, files: [{ path: "a" }, { path: "b" }] },
+    { number: 2, files: [{ path: "b" }, { path: "c" }] },
+    { number: 3, files: [{ path: "c" }] },
+  ];
+  assert.deepEqual(overlapsWith(1, open), [{ pr: 2, files: ["b"] }]);
+  assert.deepEqual(overlapsWith(9, open), []);
+});
+
+test("only a green, current pull request of the maintainer is merged", () => {
+  const pull = {
+    author: { login: "me" },
+    state: "OPEN",
+    isDraft: false,
+    baseRefName: "main",
+    headRefOid: "a",
+    mergeable: "MERGEABLE",
+  };
+  const green = [{ name: "passed", bucket: "pass" }];
+  const now = { owner: "me", me: "me", behind: 0, checks: green };
+  assert.equal(nextStep(pull, now), "merge");
+  assert.equal(nextStep(pull, { ...now, behind: 2 }), "update");
+  assert.equal(nextStep(pull, { ...now, checks: [] }), "wait");
+  assert.equal(nextStep(pull, { ...now, checks: [{ name: "plan", bucket: "pass" }] }), "wait");
+  assert.equal(nextStep(pull, { ...now, checks: [...green, { name: "scan", bucket: "pending" }] }), "wait");
+  assert.equal(nextStep({ ...pull, mergeable: "UNKNOWN" }, now), "wait");
+  /** @type {[Partial<typeof pull>, Partial<typeof now>][]} */
+  const stops = [
+    [{}, { me: "other" }],
+    [{ author: { login: "other" } }, {}],
+    [{ state: "MERGED" }, {}],
+    [{ isDraft: true }, {}],
+    [{ baseRefName: "next" }, {}],
+    [{ mergeable: "CONFLICTING" }, { behind: 2 }],
+    [{}, { checks: [...green, { name: "scan", bucket: "fail" }] }],
+    [{}, { checks: [{ name: "passed", bucket: "cancel" }] }],
+  ];
+  for (const [other, state] of stops)
+    assert.equal(
+      typeof nextStep({ ...pull, ...other }, { ...now, ...state }),
+      "object",
+      JSON.stringify([other, state]),
+    );
+});
+
+test("the model names every property that must hold, with its line", () => {
+  const spec = read("spec/engine.qnt");
+  const found = properties(spec);
+  assert.equal(found.size, 9);
+  for (const [name, line] of found) assert.ok(spec.split("\n")[line - 1]?.includes(`val ${name} =`), name);
 });
 
 test("a failure stays within 40 lines", () => {
@@ -445,6 +622,8 @@ test("an agent is refused what only the maintainer may do", () => {
     "gh pr -R a/b merge 12",
     "gh pr --repo=a/b merge 12",
     'gh pr "merge" 12',
+    "mise run land -- 12",
+    "node tools/land.mjs 12",
     'git push "--force"',
     "git push origin HEAD:refs/heads/main",
     'npx wrangler "deploy"',

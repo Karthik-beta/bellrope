@@ -13,6 +13,15 @@ export const git = (...args) =>
     maxBuffer: 1 << 28,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+/** GitHub's own command, with the login of whoever runs it.
+ * @param {string[]} args */
+export const gh = (...args) =>
+  execFileSync("gh", args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 /** @param {string} text */
 export const lines = (text) => text.split("\n").filter(Boolean);
 

@@ -129,9 +129,9 @@ A new code for the same name moves that person to another Telegram account. The 
 
 ## Repair CI
 
-1. Read only the failed step. It names the rule and the fix in 40 lines or fewer.
-2. Repeat it here: `mise run check:one -- unit`, with the name of the failed check.
-3. Fix the code, not the check.
+1. Run `mise run explain -- PR`, or read the job `passed`. Each failure names its place, the lines of the log that matter, the command that repeats it, and the fix.
+2. Repeat it here with that command, such as `mise run check:one -- unit`.
+3. Fix the code, not the check. If the kind is `infrastructure`, no check failed: run the job again once.
 
 **Done when** the second run passes. If it fails, stop, and post what you know in the issue.
 
