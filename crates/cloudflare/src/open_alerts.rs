@@ -6,9 +6,13 @@
 
 use crate::engine_object::{number, post};
 use crate::log;
+use crate::saved::Listed;
+use std::time::Duration;
+use worker::js_sys::Array;
+use worker::wasm_bindgen::JsValue;
 use worker::{
-    console_log, durable_object, event, wasm_bindgen, web_sys, AbortSignal, Date, DurableObject, Env, Error, Fetch,
-    ListOptions, Method, Request, Response, Result, ScheduleContext, ScheduledEvent, State, Stub,
+    console_log, durable_object, event, wasm_bindgen, web_sys, AbortSignal, Date, Delay, DurableObject, Env, Error,
+    Fetch, ListOptions, Method, Request, Response, Result, ScheduleContext, ScheduledEvent, State, Stub,
 };
 
 /// How late an alert's own timer may be before the check wakes it.
@@ -18,7 +22,8 @@ const BATCH: usize = 40;
 /// How long the service that gets the heartbeat may take to answer.
 const HEARTBEAT_TIMEOUT_MS: u32 = 10_000;
 
-/// The one list.
+/// The one list. Each call gets a stub of its own, and Cloudflare keeps no order between those. So each update carries
+/// a version, and [`Listed::updated`] lets an older one neither remove nor delay an entry.
 pub fn list(env: &Env) -> Result<Stub> {
     env.durable_object("OPEN_ALERTS")?.get_by_name("all")
 }
@@ -37,19 +42,32 @@ impl DurableObject for OpenAlerts {
         Self { state }
     }
 
-    /// `PUT /KEY/TIME` adds or moves an alert, `DELETE /KEY` removes it, and `POST /` returns the late ones.
-    /// `POST /heartbeat` does too, and fails unless something can be written.
+    /// `PUT /KEY/TIME?VERSION` adds or moves an alert, `DELETE /KEY/?VERSION` removes it, and `POST /` returns the late
+    /// ones. `POST /heartbeat` does too, and fails unless something can be written.
+    /// An alert that still runs the release before sends no `?VERSION`.
     async fn fetch(&self, request: Request) -> Result<Response> {
         let storage = self.state.storage();
         let path = request.path();
         let (key, due_ms) = path.trim_start_matches('/').split_once('/').unwrap_or_default();
-        match (request.method(), due_ms.parse::<u64>()) {
-            (Method::Put, Ok(due_ms)) => storage.put(&format!("open:{key}"), due_ms).await?,
-            (Method::Delete, _) => {
-                storage.delete(&format!("open:{key}")).await?;
-            }
+        if cfg!(feature = "test-faults") && key.starts_with("lost-slow-") && request.method() == Method::Delete {
+            // As if this call had been overtaken on its way (SIM-1).
+            write_log(key, "held back", "");
+            Delay::from(Duration::from_secs(3)).await;
+        }
+        let due_ms = match (request.method(), due_ms.parse::<u64>()) {
+            (Method::Put, Ok(due_ms)) => Some(due_ms),
+            (Method::Delete, _) => None,
             (Method::Post, _) => return self.late(path == "/heartbeat").await,
             _ => return Response::error("bad request", 400),
+        };
+        let version = request.url()?.query().and_then(|query| query.parse().ok());
+        let name = format!("open:{key}");
+        let before = storage.get_multiple(vec![name.as_str()]).await?;
+        match read(&before.get(&name.as_str().into())).updated(due_ms, version.unwrap_or(0)) {
+            Some(listed) => storage.put(&name, listed.write()).await?,
+            None => {
+                storage.delete(&name).await?;
+            }
         }
         storage.sync().await?;
         Response::ok("")
@@ -63,33 +81,51 @@ impl OpenAlerts {
         let found = storage.list_with_options(ListOptions::new().prefix("open:")).await?;
         let mut late = Vec::new();
         for entry in found.entries() {
-            let entry = worker::js_sys::Array::from(&entry?);
+            let entry = Array::from(&entry?);
             let key = entry.get(0).as_string().unwrap_or_default();
-            // A time that can't be read counts as late, so that its alert is looked at.
-            let due_ms = number(&entry.get(1)).unwrap_or(0);
+            let listed = read(&entry.get(1));
+            let due_ms = listed.due_ms;
             // Only while it is open. Once it has ended, it is listed for the day it is deleted.
             let open = due_ms < now_ms.saturating_add(60_000);
             if cfg!(feature = "test-faults") && open && key.starts_with("open:unchecked-") {
                 return Err(Error::JsError("deliberate failure of the check".into()));
             }
             if due_ms.saturating_add(GRACE_MS) <= now_ms {
-                late.push((due_ms, key));
+                late.push((due_ms, key, listed.version));
             }
         }
         late.sort();
         late.truncate(BATCH);
-        for (_, key) in &late {
+        for (_, key, version) in &late {
             // To the back of the queue, so that alerts which can't be woken never hold up the others (KEEP-3).
-            storage.put(key, now_ms).await?;
+            let listed = Listed {
+                due_ms: now_ms,
+                version: *version,
+            };
+            storage.put(key, listed.write()).await?;
         }
         if heartbeat {
             // Reading can still work when nothing can be written, and then no alert can go on (FAIL-10).
             storage.put("checked", now_ms).await?;
             storage.sync().await?;
         }
-        let keys: Vec<_> = late.iter().filter_map(|(_, key)| key.strip_prefix("open:")).collect();
+        let keys: Vec<_> = late
+            .iter()
+            .filter_map(|(_, key, _)| key.strip_prefix("open:"))
+            .collect();
         Response::ok(keys.join("\n"))
     }
+}
+
+/// Reads an entry: two numbers, or one from before there were versions. One that is missing or can't be read counts as
+/// late, so that its alert is looked at.
+fn read(value: &JsValue) -> Listed {
+    let numbers: Option<Vec<u64>> = if Array::is_array(value) {
+        Array::from(value).iter().map(|value| number(&value)).collect()
+    } else {
+        number(value).map(|due_ms| vec![due_ms])
+    };
+    numbers.and_then(|numbers| Listed::read(&numbers)).unwrap_or_default()
 }
 
 /// Runs each minute.

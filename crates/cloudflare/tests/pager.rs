@@ -424,6 +424,70 @@ fn the_list_of_open_alerts_knows_when_each_one_is_due() {
     assert_eq!(host.listed_ms.get(), None);
 }
 
+/// Calls between two objects can overtake each other (SIM-1). `end` brings the alert from one round to the next.
+fn told_in_any_order(return_after_ms: Option<u64>, end: impl Fn(&Pocket)) {
+    let host = Pocket::default();
+    host.now_ms.set(100);
+    host.held.replace(Some(Vec::new()));
+    receive(&host, &plan(&[10], return_after_ms)).unwrap();
+    end(&host);
+    receive(&host, &plan(&[10], return_after_ms)).unwrap();
+    let due_ms = host.now_ms.get();
+    let told = host.held.take().unwrap();
+    assert!((3..=6).contains(&told.len()), "{told:?}");
+    // Each call goes into every place between the ones before it, which gives every order.
+    let mut orders = vec![Vec::new()];
+    for call in told {
+        let longer = |order: &Vec<_>| -> Vec<Vec<_>> {
+            let with = |at| [&order[..at], &[call][..], &order[at..]].concat();
+            (0..=order.len()).map(with).collect()
+        };
+        orders = orders.iter().flat_map(longer).collect();
+    }
+    for order in orders {
+        host.listed_ms.set(None);
+        host.listed_version.set(0);
+        for call in &order {
+            host.deliver(*call);
+        }
+        let listed_ms = host.listed_ms.get();
+        assert!(
+            listed_ms.is_some_and(|listed_ms| listed_ms <= due_ms),
+            "{listed_ms:?} after {order:?}"
+        );
+    }
+    // An entry that came too late wakes the alert once more, and then goes away.
+    answer(&host, Answer::Resolve).unwrap();
+    host.now_ms.set(due_ms + 2_000_000);
+    host.deliver((Some(due_ms), 1));
+    now(wake(&host)).unwrap();
+    assert_eq!(host.listed_ms.get(), None);
+}
+
+#[test]
+fn an_open_alert_stays_on_the_list_when_calls_arrive_in_the_wrong_order() {
+    // The run that takes the ended alert off the list is overtaken by the next round.
+    told_in_any_order(None, |host| {
+        answer(host, Answer::Resolve).unwrap();
+        host.now_ms.set(200);
+        now(wake(host)).unwrap();
+        assert_eq!(host.held.borrow().as_ref().unwrap().last().unwrap().0, None);
+    });
+    // The time at which an acknowledged alert would come back is much later than that of the new round.
+    told_in_any_order(Some(1_000_000), |host| {
+        answer(host, Answer::Acknowledge).unwrap();
+        answer(host, Answer::Resolve).unwrap();
+    });
+    // Deleted, so that nothing of the earlier round is known any more.
+    told_in_any_order(None, |host| {
+        answer(host, Answer::Resolve).unwrap();
+        host.now_ms.set(200 + KEEP_MS);
+        now(wake(host)).unwrap();
+        assert_eq!(status(host), None);
+        now(wake(host)).unwrap();
+    });
+}
+
 /// The alarm is lost each time, and only the check each minute, which reads the list, is left (ENG-10).
 #[test]
 fn an_alert_whose_alarm_is_always_lost_still_reaches_everyone() {
