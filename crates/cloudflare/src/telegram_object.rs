@@ -7,10 +7,9 @@ use crate::log;
 use crate::plan_file::good_name;
 use crate::senders::is_owner;
 use crate::telegram::{
-    connect, connected, from_telegram, invite, read_update, reply, Button, Call, Invite, Outcome, Update,
+    connect, connected, from_telegram, invite, read_update, reply, Book, Button, Call, Outcome, Update,
 };
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use worker::js_sys::{global, Function, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
@@ -151,14 +150,6 @@ pub async fn chats(env: &Env, names: &[String]) -> Result<BTreeMap<String, i64>>
 
 async fn ask(env: &Env, path: &str, body: &str) -> Result<Response> {
     post_text(&env.durable_object("PEOPLE")?.get_by_name("all")?, path, body).await
-}
-
-/// Everyone who has connected, and the codes that wait. Saved as one value, so a code is used up in the same change
-/// that saves its person.
-#[derive(Default, Deserialize, Serialize)]
-struct Book {
-    chats: BTreeMap<String, i64>,
-    waiting: Vec<Invite>,
 }
 
 /// How to reach each person. There is one object, and only the Worker and the alerts can ask it.
