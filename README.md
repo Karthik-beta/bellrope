@@ -11,6 +11,7 @@ Bellrope is an open-source on-call pager. When software breaks, it contacts the 
 
 The workshop is finished: pinned tools, automatic checks and proofs. The first version is being built, and runs only as a test.
 
+- [See it work with made-up alerts, on your own computer](docs/guides/demo.md)
 - [What is being built, and the plan](docs/prd.md)
 - [Where the project is going](ROADMAP.md)
 - [What is proven, tested and trusted](PROOFS.md)

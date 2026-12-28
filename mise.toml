@@ -69,6 +69,10 @@ run = "node tools/find.mjs"
 description = "Build the files of a release, without publishing them"
 run = "node tools/release.mjs"
 
+[tasks.demo]
+description = "Show three made-up alerts from start to end, with pretend people and a pretend Telegram"
+run = "node tests/skeleton/demo.ts"
+
 [tasks.trial]
 description = "Ask an agent to send an alert with nothing but the guide: mise run trial -- COMMAND"
 run = "node tests/agents/trial.ts"
