@@ -89,6 +89,8 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.image.result) }}
     env:
       SMALL: ${{ contains(fromJSON('["documents", "scripts"]'), matrix.group) }}
+      # These spend most of their time compiling the same dependencies. The proof always starts from nothing.
+      COMPILES: ${{ startsWith(matrix.group, 'rust') || startsWith(matrix.group, 'journey') }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     permissions:
@@ -123,6 +125,13 @@ jobs:
         uses: $/.github/actions/build
         with:
           target: ${{ env.SMALL == 'true' && 'small' || '' }}
+      # The weekly run doesn't use it, to show that everything still compiles from nothing.
+      - id: compiled
+        if: env.COMPILES == 'true' && github.event_name != 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: target-${{ matrix.group }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-${{ needs.plan.outputs.key }}
       - name: Run the checks
         env:
           GROUP: ${{ matrix.group }}
@@ -133,6 +142,19 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
           docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY -e GUEST bellrope-dev mise run check --group "$GROUP"
+      # Only main saves, and only dependencies. Our own crates are compiled in every run.
+      - name: Keep the compiled dependencies
+        id: keep
+        if: env.COMPILES == 'true' && github.event_name == 'push' && steps.compiled.outputs.cache-hit != 'true'
+        run: |
+          sudo chown -R "$USER" target
+          find target -name '*bellrope*' -prune -exec rm -rf {} +
+          rm -rf target/*/incremental target/*/*/incremental
+      - if: github.ref == 'refs/heads/main' && steps.keep.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
       # For the report, and to see what a slow check spent its time on. If the checks never started, there is no file.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
