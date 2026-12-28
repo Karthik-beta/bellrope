@@ -41,9 +41,19 @@ import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
 import { failuresIn, failuresOf, overlapsWith, placeIn, relevant, summary, whyNoReport } from "./report.mjs";
 import { secretsIn } from "./secrets.mjs";
-import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken, setHeartbeat } from "./setup.mjs";
+import {
+  addSender,
+  ask,
+  connectTelegram,
+  createSecrets,
+  inviteLink,
+  people,
+  removePerson,
+  replaceToken,
+  setHeartbeat,
+} from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
-import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
+import { looseImages, loosePackages, looseVersions, strayLocks, unexplained, withoutExample } from "./rules.mjs";
 
 const ALWAYS = new Set(["rules", "commits", "self-tests", "spelling", "documents", "honesty", "secrets"]);
 /** @param {string[]} changed */
@@ -1223,6 +1233,36 @@ test("a problem with Telegram never shows the token", () =>
     await fails("http://127.0.0.1:1", /no usable answer to getMe/);
   }));
 
+test("the owner lists who is connected, and removes a person", () =>
+  withSecrets(async (file) => {
+    createSecrets(file, TOKEN);
+    const authorization = `Bearer ${saved(file).OWNER_SECRET}`;
+    await withServer(
+      ({ path }) => [200, path === "/people" ? ["alex", "sam"] : "removed"],
+      async (address, asked) => {
+        assert.deepEqual(await people(file, address), ["alex", "sam"]);
+        await removePerson(file, address, "sam");
+        assert.deepEqual(asked, [
+          { path: "/people", body: "", authorization },
+          { path: "/remove", body: "sam", authorization },
+        ]);
+      },
+    );
+    await withServer(
+      () => [404, "sam isn't connected, so nothing was changed"],
+      (address) => assert.rejects(removePerson(file, address, "sam"), /404: sam isn't connected/),
+    );
+    // Whatever answers at a wrong address must not count, and its text isn't printed as a name.
+    for (const reply of ["<html>", "[1]", '["Not a name"]'])
+      await withServer(
+        () => [200, reply],
+        async (address) => {
+          await assert.rejects(people(file, address), /isn't a list of names/);
+          await assert.rejects(removePerson(file, address, "sam"), /isn't the Worker's/);
+        },
+      );
+  }));
+
 test("a person gets a link with a code, and a refusal says why", () =>
   withSecrets(async (file) => {
     createSecrets(file, TOKEN);
@@ -1246,3 +1286,12 @@ test("a person gets a link with a code, and a refusal says why", () =>
       await assert.rejects(inviteLink(file, "http://127.0.0.1:1", "alex", api), /127\.0\.0\.1:1 gave no answer/);
     });
   }));
+
+test("a stored name needs an example", () => {
+  const source = `storage.put("count", 1); keep("text", text); stored(&self.storage, "told");
+    format!("line:{line}"); format!("https://object{path}"); env.var("PLAN")`;
+  const examples = "/// Stored as `count`, `text` and `line:`.";
+  assert.deepEqual(withoutExample([source], examples), [
+    "crates/cloudflare/tests/saved.rs: stored name told has no example",
+  ]);
+});

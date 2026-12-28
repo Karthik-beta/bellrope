@@ -102,12 +102,15 @@ export async function hook(telegram: PretendTelegram): Promise<void> {
   if (!reply.ok) throw new Error("the pretend Telegram refused the webhook");
 }
 
-/** Asks for a code for one person. Returns the status, and the code or the reason. */
-export async function invite(name: string, given = owner): Promise<[number, string]> {
+/** Asks something that only the owner may. Returns the status, and the answer or the reason. */
+export async function asOwner(path: string, body: string, given = owner): Promise<[number, string]> {
   const headers = { authorization: `Bearer ${given}` };
-  const reply = await fetch(`${url}/invite`, { method: "POST", headers, body: name });
+  const reply = await fetch(`${url}/${path}`, { method: "POST", headers, body });
   return [reply.status, await reply.text()];
 }
+
+/** Asks for a code for one person. Returns the status, and the code or the reason. */
+export const invite = (name: string, given = owner) => asOwner("invite", name, given);
 
 /** Connects a person with a new code, and returns the code. */
 export async function connect(telegram: PretendTelegram, name: string, chat: number): Promise<string> {

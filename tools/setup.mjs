@@ -1,6 +1,6 @@
 // What an installation needs besides the deployment (KEEP-6). FILE holds the secrets, outside every repository.
 // Usage: setup.mjs secrets FILE [--replace-token] | sender FILE NAME | telegram FILE URL [--fixed-ip]
-//        | invite FILE URL NAME | heartbeat FILE [--off]
+//        | invite FILE URL NAME | people FILE URL | remove FILE URL NAME | heartbeat FILE [--off]
 // A secret is never printed, and no message repeats Telegram's address, because the bot's token is part of it.
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -196,22 +196,52 @@ export async function connectTelegram(file, given, fixedIp, api = TELEGRAM) {
   };
 }
 
-/** Makes a code for a person in the plan (TEL-6), and returns the link that they open.
- * @param {string} file @param {string} given @param {string} name @param {string} [api] */
-export async function inviteLink(file, given, name, api = TELEGRAM) {
-  const address = workerAddress(given);
+/** Asks the Worker something that only the owner may, and returns the answer.
+ * @param {string} file @param {URL} address @param {string} path @param {string} body */
+async function asOwner(file, address, path, body) {
   const owner = secret(file, "OWNER_SECRET", /^[\x21-\x7e]{32,}$/);
-  const bot = await botName(secret(file, "TELEGRAM_TOKEN", TOKEN), api);
-  const reply = await fetch(new URL("/invite", address), {
+  const reply = await fetch(new URL(path, address), {
     method: "POST",
     headers: { authorization: `Bearer ${owner}` },
-    body: name,
+    body,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch(() => {
     throw new Error(`${address.host} gave no answer. Is the address right, and the Worker deployed?`);
   });
-  const text = (await reply.text()).slice(0, 200);
-  if (!reply.ok) throw new Error(`The Worker answered ${reply.status}: ${text}`);
+  const text = await reply.text();
+  if (!reply.ok) throw new Error(`The Worker answered ${reply.status}: ${text.slice(0, 200)}`);
+  return text;
+}
+
+/** The names of who is connected (TEL-7). @param {string} file @param {string} given @returns {Promise<string[]>} */
+export async function people(file, given) {
+  const address = workerAddress(given);
+  const text = await asOwner(file, address, "/people", "");
+  /** @type {unknown} */
+  let names;
+  try {
+    names = JSON.parse(text);
+  } catch {
+    names = null;
+  }
+  if (!Array.isArray(names) || !names.every((name) => typeof name === "string" && /^[a-z0-9-]+$/.test(name)))
+    throw new Error(`The answer from ${address.host} isn't a list of names. Is the address right?`);
+  return /** @type {string[]} */ (names);
+}
+
+/** @param {string} file @param {string} given @param {string} name */
+export async function removePerson(file, given, name) {
+  const address = workerAddress(given);
+  if ((await asOwner(file, address, "/remove", name)) !== "removed")
+    throw new Error(`The answer from ${address.host} isn't the Worker's. Is the address right?`);
+}
+
+/** Makes a code for a person in the plan (TEL-6), and returns the link that they open.
+ * @param {string} file @param {string} given @param {string} name @param {string} [api] */
+export async function inviteLink(file, given, name, api = TELEGRAM) {
+  const address = workerAddress(given);
+  const bot = await botName(secret(file, "TELEGRAM_TOKEN", TOKEN), api);
+  const text = await asOwner(file, address, "/invite", name);
   if (!/^\w{16}$/.test(text)) throw new Error(`The answer from ${address.host} isn't a code. Is the address right?`);
   return `https://t.me/${bot}?start=${text}`;
 }
@@ -256,12 +286,19 @@ async function main() {
     report(problems);
   } else if (shape === "invite 3") {
     console.log(`${await inviteLink(file, one, two)}\nIt works once, for 15 minutes. Give it only to ${two}`);
+  } else if (shape === "people 2") {
+    const names = await people(file, one);
+    console.log(names.join("\n") || "Nobody is connected");
+  } else if (shape === "remove 3") {
+    await removePerson(file, one, two);
+    console.log(`Removed ${two}. A new link from invite connects them again`);
   } else if (shape === "heartbeat 1") {
     setHeartbeat(file, values.off ? "off" : await fromPerson("the heartbeat's address"));
     console.log(`The heartbeat is ${values.off ? "off" : "set"} in ${file}. Deploy with this file to use it`);
   } else {
     throw new Error(
-      "Usage: secrets FILE | sender FILE NAME | telegram FILE URL | invite FILE URL NAME | heartbeat FILE",
+      "Usage: secrets FILE | sender FILE NAME | telegram FILE URL | invite FILE URL NAME | people FILE URL | " +
+        "remove FILE URL NAME | heartbeat FILE",
     );
   }
 }
