@@ -1,0 +1,8 @@
+# Found by seed 7000048721. A run kept the chats of the earlier plan, so nobody in the new plan got a message.
+# key-4: round 1800000060109: the last message leaves before every step had its message (PLAN-5)
+key-4: 60103 3
+key-4, request 0: 0 1 89047 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 195 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 0 0 0 0 0 0 0 0 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1
+key-4, request 3: 1
+minute 2: 0 2 3
+the plan: 1 1 1 5 2 1 2
+the start: 1 0 0 0 0 0 0 1 0 0 1 0 0 189 0 4

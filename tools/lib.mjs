@@ -22,6 +22,23 @@ export const gh = (...args) =>
     maxBuffer: 1 << 28,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+/** Opens, reopens or updates the one issue with this title, as a workflow does.
+ * @typedef {{ number: number, state: string, title: string, body?: string | null }} Issue
+ * @param {string} title
+ * @param {string[]} labels for a new one
+ * @param {(issue: Issue | undefined) => "none" | "open" | "reopen" | "update"} stepFor
+ * @param {(issue: Issue | undefined) => string} textFor */
+export function keepIssue(title, labels, stepFor, textFor) {
+  // Only workflows write as this user, so nobody else's issue with the same title is taken for it.
+  const issue = /** @type {Issue[]} */ (
+    JSON.parse(gh("api", "repos/{owner}/{repo}/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100"))
+  ).find((one) => one.title === title);
+  const [step, text] = [stepFor(issue), textFor(issue)];
+  if (step === "open")
+    gh("issue", "create", "--title", title, "--body", text, ...labels.flatMap((label) => ["--label", label]));
+  if (issue && step === "reopen") gh("issue", "reopen", String(issue.number));
+  if (issue && step !== "none") gh("issue", "edit", String(issue.number), "--body", text);
+}
 /** Whether CI checks a pull request from outside the project, or what is merged already. Only then is form a hint. */
 export const isGuest = () => process.env.GUEST === "true";
 /** Shows something on the pull request that doesn't have to be fixed.

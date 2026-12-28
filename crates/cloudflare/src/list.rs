@@ -16,7 +16,12 @@ const BATCH: usize = 40;
 pub async fn update(storage: &impl Storage, key: &str, due_ms: Option<u64>, version: u64) -> Result<(), Failure> {
     let name = format!("open:{key}");
     let before = storage.get(&name).await?;
-    match read(before.as_ref()).updated(due_ms, version) {
+    let after = match before.as_ref().map(read) {
+        // This call may be older than the entry was, and then the alert is still open. So the next check looks at it.
+        Some(None) => Some(Listed { due_ms: 0, version }),
+        known => known.flatten().unwrap_or_default().updated(due_ms, version),
+    };
+    match after {
         Some(listed) => storage.put(vec![(name, write(listed))]).await?,
         None => storage.delete(&name).await?,
     }
@@ -39,7 +44,8 @@ pub async fn late(storage: &impl Storage, heartbeat: bool) -> Result<Vec<String>
         .await?;
     let mut late = Vec::new();
     for (name, value) in found {
-        let listed = read(Some(&value));
+        // One that can't be read counts as late, so that its alert is looked at.
+        let listed = read(&value).unwrap_or_default();
         let due_ms = listed.due_ms;
         // Only while it is open. Once it has ended, it is listed for the day it is deleted.
         let open = due_ms < now_ms.saturating_add(60_000);
@@ -74,13 +80,11 @@ fn write(listed: Listed) -> Value {
     Value::Numbers(listed.write().to_vec())
 }
 
-/// Reads an entry: two numbers, or one from before there were versions. One that is missing or can't be read counts as
-/// late, so that its alert is looked at.
-fn read(value: Option<&Value>) -> Listed {
-    let listed = match value {
-        Some(Value::Number(due_ms)) => Listed::read(&[*due_ms]),
-        Some(Value::Numbers(numbers)) => Listed::read(numbers),
+/// Reads an entry: two numbers, or one from before there were versions.
+fn read(value: &Value) -> Option<Listed> {
+    match value {
+        Value::Number(due_ms) => Listed::read(&[*due_ms]),
+        Value::Numbers(numbers) => Listed::read(numbers),
         _ => None,
-    };
-    listed.unwrap_or_default()
+    }
 }

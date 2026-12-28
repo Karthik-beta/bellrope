@@ -1,0 +1,7 @@
+# A planted bug (tests/gates/planted.mjs): updates of the list count in the order in which they arrive. The bug of #96.
+# key-2: nothing happened for 211 s, and it is still open
+key-2: 0 3
+key-2, request 0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+key-2, request 2: 0 0 0 0 0 0 0 0 16444
+key-2, request 3: 1 0 0 0 0 0 0 0 0 39 0 0 0 0 0 0 0 0 12
+the start: 1 0 1 0 0 0 0 0 1 0 0 0 0 0 0 3

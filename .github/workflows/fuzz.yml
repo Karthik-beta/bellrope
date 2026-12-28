@@ -50,3 +50,76 @@ jobs:
         uses: $/.github/actions/build
       - name: Run the deep check
         run: docker run --rm -v "$PWD:/workspace" bellrope-dev mise run check:deep
+
+  # Which planted bugs the simulator of the whole pager catches, and how many seeds each one needs (SIM-6).
+  planted:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the dev container
+        uses: $/.github/actions/build
+      - name: Plant the bugs one at a time
+        run: docker run --rm -v "$PWD:/workspace" bellrope-dev mise run planted
+      - name: Show the list
+        if: always()
+        run: if [ -f .logs/planted.md ]; then cat .logs/planted.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+  # An hour of the whole pager, with other seeds every night (SIM-3).
+  seeds:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      found: ${{ steps.look.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the dev container
+        uses: $/.github/actions/build
+      - name: Run as many seeds as fit in 60 minutes
+        run: docker run --rm -e GITHUB_RUN_NUMBER -v "$PWD:/workspace" bellrope-dev mise run seeds
+      - name: Look for failing seeds
+        id: look
+        if: always()
+        run: |
+          if [ -f .logs/seeds.md ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            cat .logs/seeds.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.look.outputs.found
+        with:
+          name: seeds
+          path: .logs/seeds.md
+          include-hidden-files: true
+
+  # A job of its own, so that the one that runs the code can't write anything.
+  tell:
+    needs: seeds
+    if: always() && needs.seeds.outputs.found && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: seeds
+          path: .logs
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/seeds.mjs issue

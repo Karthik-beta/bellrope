@@ -13,7 +13,7 @@ use crate::saved::{
 };
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update, DAMAGED};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most lines of history in one answer. The longest plan writes fewer in one round. Without a limit, a key that is
@@ -43,7 +43,8 @@ pub struct OneAlert<'a, S, O> {
     opening: Option<(String, Vec<String>)>,
     /// Who answers in this request, as the earlier messages will show it.
     who: String,
-    chats: OnceCell<BTreeMap<String, i64>>,
+    /// The people that were looked up, and who of them has connected in which chat.
+    chats: RefCell<(Vec<String>, BTreeMap<String, i64>)>,
     /// Whether this event has changed the storage already.
     changed: Cell<bool>,
 }
@@ -59,7 +60,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             object_id,
             opening: None,
             who: "the sender".into(),
-            chats: OnceCell::new(),
+            chats: RefCell::default(),
             changed: Cell::new(false),
         }
     }
@@ -112,8 +113,20 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
 
     /// Before the answer, so that nothing is accepted that only one mechanism knows (KEEP-2).
     async fn reported(&self) -> Result<Reply, Failure> {
-        report(self).await?; // others
-        self.describe().await // storage
+        loop {
+            let told = self.round().await?; // storage
+            report(self).await?; // others
+
+            // Another request can have started a new round meanwhile, and its own call to the list can have failed.
+            // storage
+            if self.round().await? == told {
+                return self.describe().await; // storage
+            }
+        }
+    }
+
+    async fn round(&self) -> Result<Option<u64>, Failure> {
+        Ok(self.load().await?.map(|(alert, _)| alert.place.round)) // storage
     }
 
     /// The alarm went off.
@@ -236,15 +249,15 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         ))
     }
 
-    /// The chat numbers of everyone in the alert's plan who has connected. Asked once in each run.
-    async fn chats(&self, names: &[String]) -> Result<&BTreeMap<String, i64>, Failure> {
-        if self.chats.get().is_none() {
-            let found = self.others.people(names).await?; // others
-
-            // Nothing else can have set it to something different.
-            let _ = self.chats.set(found);
+    /// The chat numbers of these people, if they have connected. Asked once in each run, and again if the alert starts
+    /// over with another plan meanwhile.
+    async fn chats(&self, names: &[String]) -> Result<BTreeMap<String, i64>, Failure> {
+        if self.chats.borrow().0 == names {
+            return Ok(self.chats.borrow().1.clone());
         }
-        Ok(self.chats.get_or_init(BTreeMap::new))
+        let found = self.others.people(names).await?; // others
+        self.chats.replace((names.to_vec(), found.clone()));
+        Ok(found)
     }
 
     async fn names(&self) -> Result<Vec<String>, Failure> {
@@ -400,7 +413,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         let names = self.names().await?; // storage
 
         // First, because another event can change the alert while this waits.
-        let chats = self.chats(&names).await?.clone(); // others
+        let chats = self.chats(&names).await?; // others
         let saved = self.load().await?; // storage
         let saved = saved.as_ref().map(|(alert, plan)| (*alert, plan));
         let people: Vec<_> = chats.values().copied().collect();

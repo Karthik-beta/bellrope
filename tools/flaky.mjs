@@ -1,7 +1,7 @@
 // Finds the tests that both passed and failed on the same commit in the last seven days of CI, and keeps one issue about them.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gh, isMain, lines, root } from "./lib.mjs";
+import { gh, isMain, keepIssue, lines, root } from "./lib.mjs";
 
 /**
  * @typedef {import("./report.mjs").Failure} Failure
@@ -174,27 +174,11 @@ if (isMain(import.meta.url)) {
   writeFileSync(join(root, ".logs", "flaky.json"), JSON.stringify(week.flaky.map(({ name }) => name)));
   writeFileSync(join(root, ".logs", "flaky.md"), `${text}\n`);
   if (process.argv[2] === "issue") {
-    // Only this workflow writes as this user, so nobody else's issue with the same title is taken for it.
-    const issue = /** @type {{ number: number, state: string, title: string }[]} */ (
-      JSON.parse(gh("api", "repos/{owner}/{repo}/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100"))
-    ).find(({ title }) => title === TITLE);
-    const step = issueStep(issue, week);
-    if (step === "open")
-      gh(
-        "issue",
-        "create",
-        "--title",
-        TITLE,
-        "--body",
-        text,
-        "--label",
-        "type: bug",
-        "--label",
-        "area: ci",
-        "--label",
-        "priority: P2",
-      );
-    if (issue && step === "reopen") gh("issue", "reopen", String(issue.number));
-    if (issue) gh("issue", "edit", String(issue.number), "--body", text);
+    keepIssue(
+      TITLE,
+      ["type: bug", "area: ci", "priority: P2"],
+      (issue) => issueStep(issue, week),
+      () => text,
+    );
   } else console.log(text);
 }
