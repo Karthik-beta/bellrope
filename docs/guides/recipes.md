@@ -83,55 +83,25 @@ An accepted decision is never rewritten. Write a new record, and mark the old on
 Only the maintainer deploys, or approves it for one session. The commands read `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment.
 
 1. Create a bot: send `/newbot` to [@BotFather](https://t.me/BotFather) in Telegram. It answers with the bot's token.
-2. Put the secrets in a file outside the repository. Make each one, except the token, with `openssl rand -hex 32`. The deployment is refused if one is missing.
-
-   ```json
-   {
-     "SENDERS": "backup SECRET\ndisk SECRET",
-     "OWNER_SECRET": "...",
-     "TELEGRAM_TOKEN": "...",
-     "TELEGRAM_SECRET": "..."
-   }
-   ```
-
-   `SENDERS` has a line for each sender: its name, a space, and a secret of at least 32 characters. `OWNER_SECRET` lets you connect people, and must not be a sender's. `TELEGRAM_SECRET` shows that a request comes from Telegram.
+2. Run `mise run setup:secrets -- FILE` yourself, in a terminal. `FILE` is a new file outside every repository. It asks for the bot's token without showing it, and makes the other secrets:
+   - `SENDERS` has a line for each sender: its name, a space, and a secret of at least 32 characters. The first sender is called `agent`. `mise run setup:sender -- FILE NAME` adds another.
+   - `OWNER_SECRET` lets you connect people, and must not be a sender's.
+   - `TELEGRAM_SECRET` shows that a request comes from Telegram.
 3. Write the plan in `crates/cloudflare/plan.txt`, as [the plan guide](plan.md) says. A bad plan stops the deployment before it starts.
-4. Run `mise run deploy -- --secrets-file FILE`. Later deployments keep the secrets, so they don't need the option.
-5. Tell Telegram where the Worker is, once. This reads the secrets from the file, so that they stay out of the shell's history. Put the address that the command printed in `URL`:
-
-   ```sh
-   FILE=secrets.json URL=https://bellrope.example node --input-type=module -e '
-     import { readFileSync } from "node:fs";
-     const { TELEGRAM_TOKEN, TELEGRAM_SECRET } = JSON.parse(readFileSync(process.env.FILE, "utf8"));
-     const body = new URLSearchParams({
-       url: `${process.env.URL}/telegram`,
-       secret_token: TELEGRAM_SECRET,
-       allowed_updates: JSON.stringify(["message", "callback_query"]),
-     });
-     const reply = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/setWebhook`, { method: "POST", body });
-     console.log(await reply.text());
-   '
-   ```
-
-   The answer starts with `{"ok":true`. Repeat this when the address, the token or `TELEGRAM_SECRET` changes.
+4. Run `mise run deploy -- --secrets-file FILE`. It is refused if a secret is missing. Later deployments keep the secrets, so they don't need the option.
+5. Tell Telegram where the Worker is, once: `mise run setup:telegram -- FILE URL`, with the address that the deployment printed. Repeat this when the address, the token or `TELEGRAM_SECRET` changes. If Telegram can't find the address, see [the install guide](install.md#telegram-cant-find-the-address).
 6. [Connect each person](#connect-a-person) in the plan.
 7. Follow [the usage guide](alerts.md) with the address that the command prints.
 
-- **Replace a sender's secret:** add a second line with the same name and the new secret, and deploy with the file. Once the sender uses the new one, remove the old line and deploy again. Both must be in the file each time, because it replaces the whole list. If a line is wrong, every sender is refused, and the log names the line.
-- **Replace the bot's token:** send `/token` to @BotFather, put the new one in the file, deploy with it, and repeat step 5. People stay connected.
+- **Replace a sender's secret:** run `mise run setup:sender -- FILE NAME` with the same name, and deploy with the file. Once the sender uses the new one, remove the old line and deploy again. Both must be in the file each time, because it replaces the whole list. If a line is wrong, every sender is refused, and the log names the line.
+- **Replace the bot's token:** send `/token` to @BotFather, run `mise run setup:secrets -- FILE --replace-token` yourself, deploy with the file, and repeat step 5. People stay connected.
 - **Go back:** `mise run rollback` returns to the previous version, with the plan it had. Saved alerts stay.
 - **When Cloudflare refuses to go back:** this happens after a change to the list of Durable Object classes. Correct the code and deploy again, and keep the old class until no version uses it.
 - **Remove everything:** `mise run destroy` deletes the Worker and every saved alert. This can't be undone. If the token can't read key-value storage, the command ends with `Authentication error`, although the Worker is already gone.
 - **Measure what 1,000 alerts cost (KEEP-5):** one sender may start only 25 alerts at once, so this needs 40 that are only for measuring. This adds them to the secrets file without showing them:
 
   ```sh
-  FILE=secrets.json node --input-type=module -e '
-    import { randomBytes } from "node:crypto";
-    import { readFileSync, writeFileSync } from "node:fs";
-    const secrets = JSON.parse(readFileSync(process.env.FILE, "utf8"));
-    for (let at = 0; at < 40; at += 1) secrets.SENDERS += `\nmeasure-${at} ${randomBytes(16).toString("hex")}`;
-    writeFileSync(process.env.FILE, JSON.stringify(secrets, null, 2));
-  '
+  for at in $(seq 0 39); do mise run setup:sender -- FILE "measure-$at"; done
   ```
 
   Deploy with the file, then run `mise run measure -- RESULT --secrets-file FILE` with `ALERT_URL` set, and a token that can read Account Analytics. It takes about two and a half hours.
@@ -147,15 +117,8 @@ Only the maintainer deploys, or approves it for one session. The commands read `
 
 Only the owner can do this, and only while the Worker is deployed. Nobody gets a message before they connect (TEL-6).
 
-1. Make a code for the name in the plan. The name goes in the body, because addresses end up in logs:
-
-   ```sh
-   curl --silent --show-error --fail --request POST \
-     --header "Authorization: Bearer $OWNER_SECRET" \
-     --data alex "$ALERT_URL/invite"
-   ```
-
-2. Give the person this link within 15 minutes: `https://t.me/BOT?start=CODE`. They open it and press Start. They can also send the code to the bot as a message.
+1. Make a link for the name in the plan: `mise run setup:invite -- FILE URL alex`, with the secrets file and the Worker's address.
+2. Give the person the link within 15 minutes. They open it and press Start. They can also send the code at its end to the bot as a message.
 3. The bot answers with a test message. If none comes, the code was wrong or too old, so make a new one.
 
 A new code for the same name moves that person to another Telegram account. The old account can't answer any more.

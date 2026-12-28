@@ -13,6 +13,7 @@ Bellrope will be an open-source on-call pager. Phase 0, the workshop, is closed.
 | Where code is defined and used                      | Search for the name, then ask the LSP tool at that place. Each language starts at its first use: if the answer is empty, wait 20 seconds and ask again |
 | How to do a common job, and when it is done         | [docs/guides/recipes.md](docs/guides/recipes.md)                                                                                                       |
 | Choices already made about naming, errors and tests | [docs/guides/choices.md](docs/guides/choices.md)                                                                                                       |
+| How to install it in a Cloudflare account | [docs/guides/install.md](docs/guides/install.md) |
 | How to send an alert                                | [docs/guides/alerts.md](docs/guides/alerts.md)                                                                                                         |
 | How to write the plan: who is contacted, and when | [docs/guides/plan.md](docs/guides/plan.md) |
 | What is proven, assumed and only tested             | [PROOFS.md](PROOFS.md)                                                                                                                                 |
