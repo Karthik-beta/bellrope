@@ -564,7 +564,13 @@ impl Run {
 
     /// Whether a sender was told that this round is safe. A round whose sender got no answer may be saved, but nothing is
     /// promised about it. Rounds that come back by themselves count, if no request for the key failed.
+    ///
+    /// The number of a round comes from the clock. If the clock showed that time twice, the list can take an old call for
+    /// a newer one, and only the alarm is left. If alarms get lost too, nothing is promised.
     fn accepted(&self, key: &str, round: u64) -> bool {
+        if !self.alarms_kept && self.twice.iter().any(|times| times.contains(&round)) {
+            return false;
+        }
         let accepted = self.cloud.accepted.borrow();
         accepted
             .get(key)
@@ -598,7 +604,8 @@ impl Run {
                 "the pager: it never comes to rest".into()
             })?;
             waits = false;
-            for (key, state) in look(cloud, keys) {
+            let states = look(cloud, keys);
+            for (key, state) in states.clone() {
                 let now_ms = cloud.now_ms.get();
                 let sent = cloud
                     .messages
@@ -608,9 +615,6 @@ impl Run {
                     .count();
                 let most_ms = match state.0.as_str() {
                     _ if !self.accepted(&key, state.1) => None,
-                    // The number of a round comes from the clock. If the clock showed that time before, the list can take
-                    // an old call for a newer one, and then only the alarm is left. So both can be lost.
-                    "open" if !self.alarms_kept && self.twice.iter().any(|times| times.contains(&state.1)) => None,
                     "open" => Some(longest_ms),
                     "acknowledged" => return_ms,
                     _ => None,
@@ -634,12 +638,11 @@ impl Run {
             }
             cloud.run_until(cloud.now_ms.get() + MINUTE / 2);
             if !waits {
-                // The last message to everyone is tried again for a while. Meanwhile an alert can come back.
+                // The last message to everyone is tried again for a while. Meanwhile an alert can come back, and end just
+                // now, with its last message still on the way.
                 cloud.run_until(cloud.now_ms.get() + 15 * MINUTE);
                 let now = look(cloud, keys);
-                waits = now
-                    .iter()
-                    .any(|(key, state)| state.0 == "open" && self.accepted(key, state.1));
+                waits = now != states;
             }
         }
         Ok(())
@@ -734,9 +737,10 @@ impl Run {
         cloud.run_until(cloud.now_ms.get() + 31 * 24 * 60 * MINUTE + self.back_ms);
         let mut gone = BTreeSet::new();
         for (key, (status, round, _)) in look(cloud, keys) {
-            // Nothing wakes it any more. It stays until its key is used again, and nobody is missed: it has ended, or its
-            // sender was never told that it was accepted.
-            if cloud.object(&key).given_up.get() && !(status == "open" && self.accepted(&key, round)) {
+            // Nothing wakes it any more. It stays until its key is used again, and nobody is missed: nothing was promised
+            // about it, or it has ended and its alarm failed until Cloudflare gave up.
+            let given_up = status != "open" && cloud.object(&key).given_up.get();
+            if given_up || (status == "open" && !self.accepted(&key, round)) {
                 continue;
             }
             gone.insert(key.clone());
@@ -758,7 +762,8 @@ impl Run {
         }
         cloud.run_until(cloud.now_ms.get() + 5_000);
         for (key, (status, ..)) in look(cloud, &gone) {
-            that(status == "open" || status == "404", || {
+            // The new alert can have ended by itself meanwhile.
+            that(!["acknowledged", "resolved"].contains(&status.as_str()), || {
                 format!("{key}: an old button made it {status}")
             })?;
         }

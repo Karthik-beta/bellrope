@@ -69,7 +69,7 @@ To see whether this model finds real mistakes, `tools/model.mjs` takes away one 
 | The Worker's secret check, storage, timers and logs | `pager.test.ts` and `senders.test.ts`, in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
 | The simulator of the whole pager notices planted bugs (SIM-6). One is missed on purpose: an old button that the adapter lets through, because the core refuses it too | [`planted.mjs`](tests/gates/planted.mjs), every night. Its run shows how many seeds each bug needed |
-| A failure of that simulator is cut down to the fewest events, and becomes a test (SIM-5) | [`failures/`](crates/cloudflare/tests/failures), which starts with a planted failure |
+| A failure of that simulator is cut down to the fewest events, and becomes a test (SIM-5) | [`failures/`](crates/cloudflare/tests/failures), with one planted failure and two real ones |
 
 ## Assumed
 
@@ -88,6 +88,7 @@ Verus and its solver Z3, `vstd` (its library has parts that are stated and not p
 
 - **Contracts can be too weak.** Verus proves what a contract says, not what was meant. Contract changes are protected and shown in the pull request.
 - **The adapter isn't proven.** It is small and tested instead. The second model isn't replayed against the code. The simulator of the whole pager runs that code, but it can only find what its pretend Cloudflare does. It imitates what `engine_object.rs`, `open_alerts.rs`, `sender_object.rs` and `telegram_object.rs` do: which step a request starts, the call that wakes each late alert, the order of the count and the alert, and the way from a button to its alert. A mistake in those files is found only in the local runtime. Checking secrets, and reading a request's text or key, isn't simulated. An older version can't be run, so a new version is only simulated as a stop with another plan.
+- **A clock that goes back can lose an alert.** The number of a round, and so the version of each call to the list of open alerts, comes from the clock. If the clock goes back, a late call from before can count as newer and take an open alert off the list. If its alarm is lost as well, nothing wakes it. The simulator found this with a clock that went back by three minutes, and doesn't count it as a failure.
 - **`--no-cheating` misses some shortcuts,** such as axioms and foreign functions. [`proofs.mjs`](tools/proofs.mjs) looks for them in the text.
 - **cargo-mutants can't see inside `verus!`,** so it runs on a generated copy without the proof syntax.
 - **`rustfmt` doesn't format inside `verus!`.**
