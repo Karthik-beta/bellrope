@@ -136,6 +136,26 @@ A new code for the same name moves that person to another Telegram account. The 
 
 **Done when** the second run passes. If it fails, stop, and post what you know in the issue.
 
+## Repair a flaky test
+
+A flaky test passes and fails on the same commit. Each week, the workflow "Flaky tests" looks for them in the last seven days of CI and keeps one issue about them. The report of CI marks them as known, and the run still fails.
+
+1. See how often it fails, with its exact name: `gh workflow run deflake.yml -f test="NAME" -f runs=50`. The result is in the summary of the run, and the first failing log is in its file `deflake`.
+2. Find what changes between two runs, such as the order of two events, a time, or something left from another test. Repair that. Never repeat the test, wait longer, skip it or check less (TST-5).
+3. Start the workflow again on your branch with `--ref BRANCH`, and link the run in the pull request.
+
+**Done when** the test passed 50 times out of 50.
+
+## Keep a failing input
+
+A random test that finds a failing case isn't flaky, even if it passes the next time. Correct the code, and keep the case as a test that runs every time.
+
+- **A property (proptest):** the report has a line that starts with `cc`. Commit it in `crates/core/tests/properties.proptest-regressions`. A run on your computer adds it there by itself.
+- **The simulation:** the message names the seed. Add a test that calls `simulate` with it in `crates/cloudflare/tests/simulation.rs`.
+- **The fuzz target:** download the input from the run's files. Write its events as a test in `crates/core/src/engine.rs`.
+
+**Done when** the new case failed before the correction, and passes after it.
+
 ## Review an important change
 
 Do this for the core, contracts, the model, security and the checks themselves. Skip it for typos and routine updates.

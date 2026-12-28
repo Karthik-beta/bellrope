@@ -7,7 +7,7 @@ import { gh, git, isMain, root } from "./lib.mjs";
 
 /**
  * @typedef {"rule" | "test" | "proof" | "flaky" | "infrastructure"} Kind
- * @typedef {{ code: string, job: string | null, step: string, kind: Kind, where: string | null, log: string[], reproduce: string, fix: string, docs: string }} Failure
+ * @typedef {{ code: string, job: string | null, step: string, kind: Kind, where: string | null, log: string[], reproduce: string, fix: string, docs: string, tests?: string[], input?: string, known_flaky?: string[] }} Failure `input` is the seed of a random test that found a real failure
  * @typedef {{ behind_main: number | null, conflicts: boolean | null, overlaps: { pr: number, files: string[] }[] | null }} Place how a branch relates to main. Nothing, where it wasn't found out
  * @typedef {{ schema: 1, head: string } & Place & { failures: Failure[] }} Report
  * @typedef {{ running: string | null, failures: Failure[] }} Result what one job writes. `running` stays set if the job was stopped
@@ -59,6 +59,28 @@ export function placeIn(log) {
   return best ? `${best.file}${best.line ? `:${best.line}` : ""}` : (text.match(/^([0-9a-f]{7,40}): /m)?.[1] ?? null);
 }
 
+/** The names of the tests that failed, in what cargo-nextest and Node.js print.
+ * @param {string} log */
+const testsIn = (log) => [
+  ...new Set(
+    [
+      ...log.matchAll(
+        /^[ \t]*(?:FAIL|TIMEOUT|LEAK-FAIL|SIG\w+) \[[^\]]*\](?: \([^)]*\))? \S+ (\S+)$|^✖ (.+) \([\d.]+ms\)$/gm,
+      ),
+    ].map(([, rust, script = ""]) => rust?.replace(/^.*::/, "") ?? script),
+  ),
+];
+
+/** The seed that proptest saved, and the file it belongs in. That case failed for real, so it isn't chance.
+ * @param {string} log */
+const inputIn = (log) => {
+  const input = log.match(/^[ \t]*(cc [0-9a-f]{64}\b.*)$/m)?.[1];
+  const file = log.match(/^[ \t]*proptest: Saving this and future failures in (?:\/workspace\/)?(.+)$/m)?.[1];
+  return input && file
+    ? { input, fix: `A random test found a real failure. Correct the code, and commit this line in ${file}: ${input}` }
+    : undefined;
+};
+
 /**
  * What a failed check broke. Each bug that no test notices is a failure of its own.
  * @param {{ name: string, fix: string, kind?: Kind, docs?: string, reproduce?: string }} check
@@ -66,6 +88,9 @@ export function placeIn(log) {
  * @returns {Failure[]}
  */
 export function failuresOf({ name, fix, kind = "rule", docs = REPAIR, reproduce }, log) {
+  const plain = stripVTControlCharacters(log);
+  const tests = kind === "test" || kind === "flaky" ? testsIn(plain) : [];
+  const found = inputIn(plain);
   const failure = {
     code: `${name.toUpperCase()}-001`,
     job: null,
@@ -74,12 +99,15 @@ export function failuresOf({ name, fix, kind = "rule", docs = REPAIR, reproduce 
     reproduce: reproduce ?? `mise run check:one -- ${name}`,
     fix,
     docs,
+    ...(tests.length > 0 ? { tests } : {}),
+    ...found,
+    ...(found && kind === "flaky" ? { kind: /** @type {const} */ ("test") } : {}),
   };
   const missed = [...log.matchAll(/^No test notices: (\S+:\d+):\d+: .+$/gm)];
   if (name === "mutants" && missed.length > 0)
     return missed.map(([line, where = null]) => Object.assign({}, failure, { where, log: [line] }));
-  const found = relevant(log);
-  return [{ ...failure, where: placeIn(found), log: found }];
+  const kept = relevant(log);
+  return [{ ...failure, where: placeIn(kept), log: kept }];
 }
 
 /** The end of the first step that failed, from the log of a whole job.
@@ -143,6 +171,39 @@ export function failuresIn(jobs, resultOf, logOf, run) {
   });
 }
 
+/**
+ * Marks the tests that the weekly look at CI found to be flaky, so that nobody repairs unrelated code. They still fail.
+ * @param {Failure[]} failures
+ * @param {string[]} flaky
+ */
+export const markKnown = (failures, flaky) =>
+  failures.map((failure) => {
+    const names = failure.tests?.filter((name) => flaky.includes(name)) ?? [];
+    if (names.length === 0 || failure.input) return failure;
+    const all = names.length === failure.tests?.length;
+    return {
+      ...failure,
+      known_flaky: names,
+      ...(all
+        ? {
+            fix: "Known to be flaky, see the issue \"Flaky tests\". Don't change code that has nothing to do with it. If your change can't affect it, run the job again once",
+          }
+        : {}),
+    };
+  });
+
+/** The tests that the latest weekly look at CI on main found to be flaky.
+ * @param {string} folder
+ * @returns {string[]} */
+function knownFlaky(folder) {
+  const { workflow_runs: runs } = /** @type {{ workflow_runs: { id: number }[] }} */ (
+    api("actions/workflows/flaky.yml/runs?branch=main&status=success&per_page=1")
+  );
+  if (!runs[0]) return [];
+  gh("run", "download", String(runs[0].id), "--name", "flaky", "--dir", folder);
+  return /** @type {string[]} */ (JSON.parse(readFileSync(join(folder, "flaky.json"), "utf8")));
+}
+
 /** @param {string | number | boolean | null} value */
 const known = (value) => String(value ?? "unknown");
 
@@ -151,13 +212,13 @@ export function summary({ head, behind_main, conflicts, overlaps, failures }) {
   return [
     `# ${failures.length === 0 ? "No failures" : `Failures: ${failures.length}`}`,
     `Commit ${head}. Commits behind main: ${known(behind_main)}. Conflicts: ${known(conflicts)}.`,
-    ...failures.map(({ code, job, step, kind, where, log, reproduce, fix, docs }) => {
+    ...failures.map(({ code, job, step, kind, where, log, reproduce, fix, docs, known_flaky: flaky }) => {
       // Longer than any fence inside the log, so that the log can't end it.
       const ticks = [...log.join("\n").matchAll(/`+/g)].map(([run]) => run.length + 1);
       const fence = "`".repeat(Math.max(3, ...ticks));
       return [
         `## ${code} ${step} (${kind})`,
-        `- Job: ${known(job)}\n- Where: ${known(where)}\n- Reproduce: \`${reproduce}\`\n- Fix: ${fix}\n- Read: ${docs}`,
+        `- Job: ${known(job)}\n- Where: ${known(where)}\n- Reproduce: \`${reproduce}\`\n- Fix: ${fix}\n- Read: ${docs}${flaky ? `\n- Known to be flaky: ${flaky.map((name) => `\`${name}\``).join(", ")}` : ""}`,
         `${fence}text\n${log.join("\n")}\n${fence}`,
       ].join("\n\n");
     }),
@@ -278,8 +339,15 @@ function merge(folder) {
   } catch (error) {
     console.error(String(error));
   }
+  /** @type {string[]} */
+  let flaky = [];
+  try {
+    if (failures.some(({ tests }) => tests)) flaky = knownFlaky(join(folder, "flaky"));
+  } catch (error) {
+    console.error(String(error));
+  }
   /** @type {Report} */
-  const report = { schema: 1, ...place, head, failures };
+  const report = { schema: 1, ...place, head, failures: markKnown(failures, flaky) };
   mkdirSync(join(root, ".logs"), { recursive: true });
   writeFileSync(join(root, ".logs", "report.json"), JSON.stringify(report, null, 2));
   writeFileSync(join(root, ".logs", "report.md"), `${summary(report)}\n`);
@@ -301,16 +369,17 @@ export function whyNoReport({ head, conflicts }, run) {
  * @returns {Report} */
 export function reportOf(pr) {
   const place = placeOf(pr);
-  const { workflow_runs: runs } = /** @type {{ workflow_runs: { id: number, status: string }[] }} */ (
-    api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${place.head}&per_page=1`)
-  );
+  const { workflow_runs: runs } =
+    /** @type {{ workflow_runs: { id: number, status: string, run_attempt: number }[] }} */ (
+      api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${place.head}&per_page=1`)
+    );
   const [run] = runs;
   const why = whyNoReport(place, run);
   if (!run || why) throw new Error(why);
   const folder = join(root, ".logs", "explain");
   rmSync(folder, { recursive: true, force: true });
   try {
-    gh("run", "download", String(run.id), "--name", "report", "--dir", folder);
+    gh("run", "download", String(run.id), "--name", `report-${run.run_attempt}`, "--dir", folder);
   } catch {
     throw new Error(`Run ${run.id} left no report. Read its log: gh run view ${run.id} --log-failed`);
   }
