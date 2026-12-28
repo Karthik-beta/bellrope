@@ -26,12 +26,12 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 | A button that woke an alert after a few quiet minutes broke it | [#72](https://github.com/Karthik-beta/bellrope/pull/72). On the deployed pager, a test alert was then acknowledged on a phone, left alone for almost nine minutes, and resolved |
 | One short failure at Telegram could use up a plan's last contact, a late message left no time to answer, and an old last message could be sent about an open alert | [#73](https://github.com/Karthik-beta/bellrope/pull/73) |
 | An alert was accepted although nobody in its plan was connected, and a key that is reused all day got more expensive to read | [#74](https://github.com/Karthik-beta/bellrope/pull/74) |
+| Two runs could send the same message when Telegram answered slowly, a message sent during an answer was missing from the history, and the check each minute could delete an earlier alarm | [#78](https://github.com/Karthik-beta/bellrope/pull/78) |
 
 Still open:
 
 - **Nobody watches the pager itself.** The maintainer decided that the sender checks until someone answers. [The list of failures](failures.md) says what that leaves unseen.
 - **Partly shown:** ENG-9 is tested with one damaged alert among a hundred, but the simulation runs one alert at a time. ENG-11 has fixed examples of the alert, its history, its timers, its buttons and the list of people. The other saved values are plain texts and lists, and have none.
-- **Small and known:** if the sender resolves an alert while Telegram is still answering, that message is missing from the history. If more than six people in a row get no answer from Telegram, two runs can overlap and send a message twice.
 - **People:** there is no command that removes a person, or that says who is connected.
 
 ## Accepted exceptions
