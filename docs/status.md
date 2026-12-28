@@ -29,7 +29,7 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 
 Still open:
 
-- **Questions about failures:** FAIL-3, FAIL-5, FAIL-9 and FAIL-10 in [the list of failures](failures.md).
+- **Nobody watches the pager itself.** The maintainer decided that the sender checks until someone answers. [The list of failures](failures.md) says what that leaves unseen.
 - **Partly shown:** ENG-9 is tested with one damaged alert among a hundred, but the simulation runs one alert at a time. ENG-11 has saved examples only of the alert itself, not of the people, texts and answers saved beside it. PLAN-3 and PLAN-4 haven't run in Cloudflare's runtime with a plan that repeats or an alert that comes back.
 - **Small and known:** if the sender resolves an alert while Telegram is still answering, that message is missing from the history. If more than six people in a row get no answer from Telegram, two runs can overlap and send a message twice.
 - **People:** there is no command that removes a person, or that says who is connected.
