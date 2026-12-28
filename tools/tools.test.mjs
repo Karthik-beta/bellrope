@@ -604,10 +604,7 @@ test("secrets are found without repeating them", () => {
   assert.deepEqual(secretsIn('+++ b/a.js\n+const token = readToken("name");'), []);
   const bot = ["123456789", "a1B2c".repeat(7)].join(":");
   for (const line of [`TELEGRAM_TOKEN=${bot}`, `https://api.telegram.org/bot${bot}/getMe`]) {
-    const [problem = "", ...others] = secretsIn(`+++ b/a.txt\n+${line}`);
-    assert.match(problem, /looks like a Telegram bot token/);
-    assert.doesNotMatch(problem, /a1B2/);
-    assert.deepEqual(others, []);
+    assert.deepEqual(secretsIn(`+++ b/a.txt\n+${line}`), ["a.txt: this looks like a Telegram bot token (CI-6)"]);
   }
   assert.deepEqual(secretsIn("+++ b/a.txt\n+at 12:30 on 127.0.0.1:8787, 1798432287:taken"), []);
 });
