@@ -12,6 +12,7 @@ use cloud::{Choices, Cloud, Faults, Message, Seen, Wish};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::fs;
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -186,6 +187,8 @@ struct Run {
     calm_ms: u64,
     alarms_kept: bool,
     jumped: bool,
+    /// The times that the clock showed twice, because it went back.
+    twice: Vec<Range<u64>>,
 }
 
 /// Sends every alert, at times that the seed chooses.
@@ -219,7 +222,9 @@ fn mishap(run: &mut Run, count: u64) {
     match cloud.below(40) {
         1 => {
             let jump = cloud.below(10 * MINUTE).cast_signed() - (3 * MINUTE).cast_signed();
+            let before_ms = cloud.now_ms.get().saturating_add_signed(cloud.clock_ahead_ms.get());
             cloud.clock_ahead_ms.set(cloud.clock_ahead_ms.get() + jump);
+            run.twice.push(before_ms.saturating_add_signed(jump)..before_ms);
             run.jumped = true;
             run.back_ms += (-jump).max(0).cast_unsigned();
             run.ahead_ms += jump.max(0).cast_unsigned();
@@ -263,7 +268,7 @@ fn mishap(run: &mut Run, count: u64) {
 /// Things go wrong for a while. All of it is decided here, by the choices of the cloud.
 fn trouble(cloud: &Rc<Cloud>) -> Run {
     connect(cloud);
-    let plan = plan(cloud);
+    let plan = cloud.of("the plan", || plan(cloud));
     cloud.plan.replace(plan.clone());
     cloud.checks.set(true);
     cloud.of("the check", || cloud.after(cloud.below(MINUTE), Cloud::check));
@@ -300,6 +305,7 @@ fn trouble(cloud: &Rc<Cloud>) -> Run {
         calm_ms: 0,
         alarms_kept: faults.lose_alarm == 0,
         jumped: false,
+        twice: vec![],
     };
     send(cloud, count, for_ms);
     // Every minute, the faults can change, and other things happen.
@@ -602,6 +608,9 @@ impl Run {
                     .count();
                 let most_ms = match state.0.as_str() {
                     _ if !self.accepted(&key, state.1) => None,
+                    // The number of a round comes from the clock. If the clock showed that time before, the list can take
+                    // an old call for a newer one, and then only the alarm is left. So both can be lost.
+                    "open" if !self.alarms_kept && self.twice.iter().any(|times| times.contains(&state.1)) => None,
                     "open" => Some(longest_ms),
                     "acknowledged" => return_ms,
                     _ => None,
@@ -699,7 +708,11 @@ impl Run {
                         key, accepted: true, ..
                     } if of(key) => started += 1,
                     Seen::Limited { key } if of(key) => {
-                        that(asked > 25, || format!("a sender is stopped after {asked} alerts"))?;
+                        // A clock that went back takes away the time in which starts were earned.
+                        let lost = self.back_ms.div_ceil(144_000);
+                        that(asked + lost > 25, || {
+                            format!("a sender is stopped after {asked} alerts")
+                        })?;
                     }
                     _ => {}
                 }
@@ -721,8 +734,9 @@ impl Run {
         cloud.run_until(cloud.now_ms.get() + 31 * 24 * 60 * MINUTE + self.back_ms);
         let mut gone = BTreeSet::new();
         for (key, (status, round, _)) in look(cloud, keys) {
-            // It was saved, but its sender was never told so, and its alarm failed until Cloudflare gave up.
-            if status == "open" && !self.accepted(&key, round) {
+            // Nothing wakes it any more. It stays until its key is used again, and nobody is missed: it has ended, or its
+            // sender was never told that it was accepted.
+            if cloud.object(&key).given_up.get() && !(status == "open" && self.accepted(&key, round)) {
                 continue;
             }
             gone.insert(key.clone());
@@ -1023,14 +1037,14 @@ fn a_failure_that_was_saved_never_comes_back() {
 #[test]
 fn a_failure_is_cut_down_to_a_few_events() {
     let lost = |cloud: &Cloud| events(cloud, "").iter().any(|event| event.contains("is lost"));
-    let (cloud, _) = (0..)
+    let (cloud, _) = (0..100)
         .map(|seed| simulate(seed, true))
-        .find(|(cloud, _)| lost(cloud))
+        .find(|(cloud, _)| lost(cloud) && events(cloud, "").len() > 50)
         .unwrap();
     let before = events(&cloud, "").len();
     let choices = cut(cloud.choices.take(), TRIES, |choices| lost(&replay(choices, true).0));
     let left = events(&replay(&choices, true).0, "");
-    assert!(before > 50 && left.len() < 10, "{before} events became {left:#?}");
+    assert!(left.len() < 10, "{before} events became {left:#?}");
     let asked = left.iter().filter(|event| event.contains("Asked")).count();
     assert_eq!(asked, 1, "{left:#?}");
 }

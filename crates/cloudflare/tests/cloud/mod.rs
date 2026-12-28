@@ -99,6 +99,8 @@ pub struct Object {
     /// Goes up whenever the alarm is set, moved or deleted, so that an old one doesn't ring.
     alarm_set: Cell<u64>,
     ringing: Cell<bool>,
+    /// Whether its alarm failed until Cloudflare gave up, and it has set no other since.
+    pub given_up: Cell<bool>,
     alive_ms: Cell<u64>,
     stopped: Cell<bool>,
     /// How often one of its tasks ran.
@@ -480,8 +482,12 @@ impl Cloud {
     }
 
     fn ring(self: &Rc<Self>, object: &Rc<Object>, set: u64, tries: u32) {
-        if object.alarm_set.get() != set || tries > 7 {
+        if object.alarm_set.get() != set {
             return;
+        }
+        if tries > 7 {
+            object.given_up.set(true);
+            return self.note(|| format!("Cloudflare gives up on the alarm of {}", object.name));
         }
         // Only one alarm of an object runs at a time.
         if object.ringing.get() {
@@ -866,6 +872,7 @@ impl Storage for Part {
         self.change().await?;
         let object = &self.object;
         object.alarm_ms.set(Some(self.now_ms() + wait_ms));
+        object.given_up.set(false);
         object.alarm_set.set(object.alarm_set.get() + 1);
         if self.cloud.chance(self.cloud.faults.get().lose_alarm) {
             self.cloud.note(|| format!("the alarm of {} is lost", object.name));
