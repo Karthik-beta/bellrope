@@ -1,6 +1,7 @@
 //! What is saved can be read again, and damage is noticed instead of guessed at (ENG-11, KEEP-3).
 
 use bellrope_cloudflare::saved::{message_key, message_prefix, read_timer_key, status_name, timer_key, Line, Saved};
+use bellrope_cloudflare::telegram::{connect, Book};
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
 
 const PLACE: Place = Place { round: 7, step: 2 };
@@ -95,6 +96,20 @@ fn version_1_stays_readable() {
         assert_eq!(read_timer_key(key), Some(timer));
         assert_eq!(timer_key(timer), key);
     }
+}
+
+/// Never change this example. The people who have connected are stored like this, and without them nobody can be
+/// contacted.
+#[test]
+fn the_people_stay_readable() {
+    let stored = r#"{"chats":{"alex":101,"sam":4503599627370495},"waiting":[{"person":"kim","code":"0123456789ABCDEF","expires_ms":5}]}"#;
+    let mut book: Book = serde_json::from_str(stored).unwrap();
+    assert_eq!(serde_json::to_string(&book).unwrap(), stored);
+    assert_eq!((book.chats["alex"], book.chats["sam"]), (101, 4_503_599_627_370_495));
+    assert_eq!(
+        connect(&mut book.waiting, "0123456789ABCDEF", 4).as_deref(),
+        Some("kim")
+    );
 }
 
 #[test]

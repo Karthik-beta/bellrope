@@ -204,6 +204,29 @@ test("no answer from Telegram within ten seconds counts as a refusal", async () 
   await call("POST", "silent/resolve");
 });
 
+test("a plan repeats, and an acknowledged alert comes back until it is resolved", async () => {
+  await restart(plan("step alex 10s", "repeat 2", "return after 10s"));
+  await call("POST", "loop");
+  const times = (count: number) =>
+    until(`message ${String(count)} about loop`, () => about("loop", alex)[count - 1] && about("loop", alex).at(-1));
+  const second = await times(2);
+  assert.deepEqual(await telegram.press(second, "Acknowledge"), [200, "You acknowledged this alert."]);
+  const back = await times(3);
+  assert.deepEqual(await telegram.press(back, "Resolve"), [200, "You resolved this alert."]);
+  assert.deepEqual(events(await call("GET", "loop")), [
+    "opened 0",
+    "taken 0",
+    "timed out 0",
+    "taken 1",
+    "acknowledged 1",
+    "opened 0",
+    "taken 0",
+    "resolved 0",
+  ]);
+  await sleep(11_000);
+  assert.equal(about("loop", alex).length, 3, "a resolved alert doesn't come back");
+});
+
 test("the last message is repeated only for whoever hasn't got it", async () => {
   await restart(plan("step alex 10s", "step sam 10s"));
   await call("POST", "last");

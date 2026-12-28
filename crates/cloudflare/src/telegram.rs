@@ -5,6 +5,7 @@
 use bellrope_core::engine::{decide, Alert, Answer, Event, Place, Plan, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 use crate::saved::status_name;
 use crate::senders::{same_secret, SECRET_LENGTH};
@@ -367,6 +368,16 @@ pub struct Invite {
     pub person: String,
     code: String,
     expires_ms: u64,
+}
+
+/// Everyone who has connected, and the codes that wait. Saved as one value, so a code is used up in the same change
+/// that saves its person.
+#[derive(Default, Deserialize, Serialize)]
+pub struct Book {
+    /// The chat number of each person.
+    pub chats: BTreeMap<String, i64>,
+    /// The codes that nobody has used yet.
+    pub waiting: Vec<Invite>,
 }
 
 /// Makes a code for a person, and forgets the one they had. `random` must come from a secure source.

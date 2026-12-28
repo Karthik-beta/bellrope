@@ -38,8 +38,9 @@ These were about the counter of Phase 0, and went with it. Their numbers aren't 
 | The adapter carries out actions in order, survives a crash after any change, and nobody is skipped | [`pager.rs`](crates/cloudflare/tests/pager.rs), in memory |
 | An alert that keeps failing is tried again, and holds up no other | `pager.rs`, and `pager.test.ts` in Cloudflare's local runtime |
 | An alert survives a forced restart, a repeated alarm does nothing twice, a refused message leads on at once, 100 identical requests make one alert, and the last message is sent | [`pager.test.ts`](tests/skeleton/pager.test.ts), in Cloudflare's runtime on one machine |
-| An alert whose alarm is always lost still reaches everyone, and a damaged one stops no other | [`pager.test.ts`](tests/skeleton/pager.test.ts), with 99 lost alarms and one damaged alert |
-| What an alert saves can be read again, and damage is noticed | [`saved.rs`](crates/cloudflare/tests/saved.rs) |
+| An alert whose alarm is always lost still reaches everyone, and a damaged one stops no other (ENG-9, ENG-10) | [`pager.test.ts`](tests/skeleton/pager.test.ts), with 99 lost alarms and one damaged alert |
+| What an alert saves and the list of people can be read again, and damage to an alert is noticed (ENG-11) | [`saved.rs`](crates/cloudflare/tests/saved.rs), with fixed examples |
+| A plan repeats, and an acknowledged alert comes back until it is resolved (PLAN-3, PLAN-4) | `pager.rs`, and `answers.test.ts` in Cloudflare's local runtime |
 | A bad plan is refused with its lines, and an open alert goes on with its own plan (PLAN-1, PLAN-2) | [`plan_file.rs`](crates/cloudflare/tests/plan_file.rs), and `pager.test.ts` |
 | A refused request saves nothing, a secret can be replaced, and one sender's limit stops no other and survives a restart (SEND-4 to SEND-6) | [`senders.rs`](crates/cloudflare/tests/senders.rs), and [`senders.test.ts`](tests/skeleton/senders.test.ts) |
 | An ended alert is deleted after 30 days, and a button of a deleted alert can't answer a new one (KEEP-4) | `pager.rs`, and `pager.test.ts` |
