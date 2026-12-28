@@ -65,7 +65,7 @@ const testsIn = (log) => [
   ...new Set(
     [
       ...log.matchAll(
-        /^\s*(?:FAIL|TIMEOUT|LEAK-FAIL|SIG\w+) \[[^\]]*\](?: \([^)]*\))? \S+ (\S+)$|^✖ (.+) \([\d.]+ms\)$/gm,
+        /^[ \t]*(?:FAIL|TIMEOUT|LEAK-FAIL|SIG\w+) \[[^\]]*\](?: \([^)]*\))? \S+ (\S+)$|^✖ (.+) \([\d.]+ms\)$/gm,
       ),
     ].map(([, rust, script = ""]) => rust?.replace(/^.*::/, "") ?? script),
   ),
@@ -74,8 +74,8 @@ const testsIn = (log) => [
 /** The seed that proptest saved, and the file it belongs in. That case failed for real, so it isn't chance.
  * @param {string} log */
 const inputIn = (log) => {
-  const input = log.match(/^\s*(cc [0-9a-f]{64}\b.*)$/m)?.[1];
-  const file = log.match(/^\s*proptest: Saving this and future failures in (?:\/workspace\/)?(.+)$/m)?.[1];
+  const input = log.match(/^[ \t]*(cc [0-9a-f]{64}\b.*)$/m)?.[1];
+  const file = log.match(/^[ \t]*proptest: Saving this and future failures in (?:\/workspace\/)?(.+)$/m)?.[1];
   return input && file
     ? { input, fix: `A random test found a real failure. Correct the code, and commit this line in ${file}: ${input}` }
     : undefined;
