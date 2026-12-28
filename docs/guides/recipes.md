@@ -52,10 +52,10 @@ This is about each `.await` in `crates/cloudflare/src/pager.rs` and `engine_obje
 
 Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).
 
-What is stored: the numbers in `crates/cloudflare/src/saved.rs`, for an alert and for its entry in the list of open alerts, the names `alert`, `line:`, `timer:`, `key`, `text`, `names`, `answer`, `told` and `message:` in `engine_object.rs`, `open:` in `open_alerts.rs`, and `people` in `telegram_object.rs`. The data of a button that was sent is as permanent: `Button` in `telegram.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
+What is stored: the numbers in `crates/cloudflare/src/saved.rs`, for an alert and for its entry in the list of open alerts, the names `alert`, `line:`, `timer:`, `key`, `text`, `names`, `answer`, `told` and `message:` in `engine_object.rs`, `open:` and `checked` in `open_alerts.rs`, `full_ms` in `sender_object.rs`, and `people` in `telegram_object.rs`. The data of a button that was sent is as permanent: `Button` in `telegram.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
 
 1. **First release: read both, write the old one.** `Saved::read` learns version 2 and still reads version 1. A field that version 1 doesn't have gets a value that changes nothing. `Saved::write` stays as it is.
-2. Add fixed examples of version 2 next to `version_1_stays_readable` in `crates/cloudflare/tests/saved.rs`. Never change or remove an example.
+2. Add fixed examples of version 2 next to `version_1_stays_readable` in `crates/cloudflare/tests/saved.rs`. Never change or remove an example. A new name needs one too, and a comment there that says it between backticks, or `rules.mjs` fails.
 3. Deploy it, and wait until you are sure that you won't go back to a release before it.
 4. **Second release: write version 2.** Going back one release is now safe, because the first release reads it. Going back two isn't.
 5. Keep reading version 1. An open or acknowledged alert can be older than 30 days.

@@ -1,9 +1,10 @@
-//! How an engine alert is written to storage, as plain numbers.
+//! How what is saved is written and read. An engine alert is plain numbers.
 //!
-//! The first number is the format's version, so that a later one can still read this (ENG-11). Before you change
+//! Its first number is the format's version, so that a later one can still read this (ENG-11). Before you change
 //! anything here, read "Change what is stored" in `docs/guides/recipes.md`.
 
 use bellrope_core::engine::{Alert, Entry, Place, Plan, Status, Timer};
+use serde::de::DeserializeOwned;
 
 const VERSION: u64 = 1;
 const STATUSES: [Status; 4] = [Status::Open, Status::Acknowledged, Status::Resolved, Status::Unanswered];
@@ -225,6 +226,30 @@ pub fn message_prefix(round: u64) -> String {
 #[must_use]
 pub fn message_key(Place { round, step }: Place) -> String {
     format!("{}{step:010}", message_prefix(round))
+}
+
+/// The numbers to store for a message that was sent.
+#[must_use]
+pub fn write_message(chat: i64, message_id: i64, step: u32) -> [i64; 3] {
+    [chat, message_id, step.into()]
+}
+
+/// Reads them as chat, message and step. `None` means that they are damaged.
+#[must_use]
+pub fn read_message(numbers: &[u64]) -> Option<(i64, i64, u64)> {
+    let [chat, message_id, step] = *numbers else {
+        return None;
+    };
+    Some((chat.cast_signed(), message_id.cast_signed(), step))
+}
+
+/// Reads something that is stored as JSON.
+///
+/// # Errors
+///
+/// Says only what it was, because JSON's own errors repeat its content.
+pub fn read_json<T: DeserializeOwned>(name: &str, text: &str) -> Result<T, String> {
+    serde_json::from_str(text).map_err(|_| format!("the saved {name} can't be read"))
 }
 
 fn place(round: u64, step: u64) -> Option<Place> {
