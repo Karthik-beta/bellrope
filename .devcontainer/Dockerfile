@@ -26,4 +26,6 @@ RUN apt-get update -qq \
 
 FROM base
 COPY tools/setup.sh tools/
-RUN mise run setup
+# Installers and unpacked sources are only needed while installing. Cargo keeps its archives and unpacks them again.
+RUN mise run setup \
+ && rm -rf /root/.cache/mise/downloads-cas /opt/cargo/registry/src
