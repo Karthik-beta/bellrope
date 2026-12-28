@@ -692,6 +692,8 @@ test("an agent is refused what only the maintainer may do", () => {
     'gh pr "merge" 12',
     "mise run land -- 12",
     "node tools/land.mjs 12",
+    "mise run land -- --batch 12 13",
+    "node tools/land.mjs --batch --dry-run 12 13",
     'git push "--force"',
     "git push origin HEAD:refs/heads/main",
     'npx wrangler "deploy"',

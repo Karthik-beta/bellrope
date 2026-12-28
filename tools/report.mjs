@@ -178,7 +178,7 @@ export function localReport(failures) {
       head,
       ...UNKNOWN,
       behind_main: Number(git("rev-list", "--count", "HEAD..origin/main")),
-      conflicts: conflictsHere(),
+      conflicts: conflictsWithMain("HEAD"),
       failures,
     };
   } catch {
@@ -186,9 +186,12 @@ export function localReport(failures) {
   }
 }
 
-function conflictsHere() {
+/** Whether a commit conflicts with main. It changes no file.
+ * @param {string} commit
+ * @param {typeof git} run */
+export function conflictsWithMain(commit, run = git) {
   try {
-    git("merge-tree", "--write-tree", "HEAD", "origin/main");
+    run("merge-tree", "--write-tree", commit, "origin/main");
     return false;
   } catch (error) {
     if (/** @type {{ status?: number }} */ (error).status === 1) return true;
@@ -293,8 +296,10 @@ export function whyNoReport({ head, conflicts }, run) {
   return `CI has no result yet for ${head}`;
 }
 
-/** @param {number} pr */
-function explain(pr) {
+/** What broke in the latest run of CI for a pull request, and how its branch relates to main now.
+ * @param {number} pr
+ * @returns {Report} */
+export function reportOf(pr) {
   const place = placeOf(pr);
   const { workflow_runs: runs } = /** @type {{ workflow_runs: { id: number, status: string }[] }} */ (
     api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${place.head}&per_page=1`)
@@ -310,7 +315,7 @@ function explain(pr) {
     throw new Error(`Run ${run.id} left no report. Read its log: gh run view ${run.id} --log-failed`);
   }
   const report = /** @type {Report} */ (JSON.parse(readFileSync(join(folder, "report.json"), "utf8")));
-  console.log(JSON.stringify({ ...report, ...place }, null, 2));
+  return { ...report, ...place };
 }
 
 if (isMain(import.meta.url)) {
@@ -318,7 +323,7 @@ if (isMain(import.meta.url)) {
   if (mode === "merge" && given) merge(given);
   else if (mode === "explain" && /^\d+$/.test(given)) {
     try {
-      explain(Number(given));
+      console.log(JSON.stringify(reportOf(Number(given)), null, 2));
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       process.exitCode = 1;

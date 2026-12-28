@@ -168,6 +168,20 @@ Push to one pull request of a stack at a time. A run on an upper one is out of d
 
 **Done when** the last one is merged, and `passed` was green for each one after its step 4.
 
+## Land several pull requests together
+
+Only the maintainer does this. The full checks run once for the whole batch, and each pull request keeps its commits and gets its own merge commit.
+
+1. See the plan. This changes nothing: `mise run land -- --batch --dry-run 12 13 14`. It takes 2 to 5 pull requests, and says why it leaves one out.
+2. Run it without `--dry-run`. It opens a pull request for the batch, waits for CI, merges it, and writes `Landed in #N` on each original.
+3. If the batch fails, it leaves out the pull request that the [report](#repair-ci) points to, or halves the batch. After two failures the rest land one by one.
+4. If it stops, for any reason, run the same command again. It goes on from what is on GitHub.
+
+- **These always land alone:** pull requests from outside, more than 300 changed lines, and changes to workflows, dependencies, lockfiles, release files, security settings or the public API. The list of files is `ALONE` in `tools/land.mjs`.
+- **When it says that main moved twice:** someone merges at the same time. Wait, and run it again.
+
+**Done when** each original is merged or closed, or the command says why it is still open.
+
 ## Clean up each week
 
 1. Look for duplicate code, weak patterns, documents that are no longer true, and rules that never helped.
