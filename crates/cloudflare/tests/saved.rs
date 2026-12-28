@@ -176,7 +176,7 @@ fn a_version_grows_with_each_line_and_after_a_deletion() {
 }
 
 /// Never change this example. The people who have connected are stored like this, and without them nobody can be
-/// contacted. Stored as `people`.
+/// contacted. Stored as `people`. A damaged one moves to `people-damaged` as it is, and nothing reads it there.
 #[test]
 fn the_people_stay_readable() {
     let stored = r#"{"chats":{"alex":101,"sam":4503599627370495},"waiting":[{"person":"kim","code":"0123456789ABCDEF","expires_ms":5}]}"#;

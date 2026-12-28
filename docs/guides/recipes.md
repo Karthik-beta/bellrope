@@ -172,6 +172,16 @@ If nobody in the plan is connected any more, new alerts aren't accepted. To brin
 
 **Done when** the list no longer has the name.
 
+## Repair a damaged list of people
+
+New alerts are refused with "the list of people is damaged", and `setup:people` says the same (FAIL-12). Nobody can be contacted until this is done.
+
+1. If a deployment came just before, [go back to the version before](#deploy-the-worker) first. It may still read the list, and then nothing is lost.
+2. Otherwise [connect a person](#connect-a-person). Making the link starts a new, empty list. The damaged one is kept in storage as `people-damaged`, but no command reads it.
+3. Connect everyone else again too.
+
+**Done when** `setup:people` shows everyone in the plan.
+
 ## Repair CI
 
 1. Run `mise run explain -- PR`, or read the job `passed`. Each failure names its place, the lines of the log that matter, the command that repeats it, and the fix.

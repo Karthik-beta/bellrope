@@ -1,8 +1,9 @@
 //! What is said to Telegram and read from it, without Telegram (TEL-1 to TEL-6). Every number and name is made up.
 
+use bellrope_cloudflare::outside::Failure;
 use bellrope_cloudflare::telegram::{
-    alert, answered, connect, connected, from_telegram, invite, press, read_update, remove, reply, taken, unanswered,
-    Book, Button, Call, Outcome, Update, CODE_FOR_MS,
+    alert, answered, connect, connected, from_telegram, invite, press, read_chats, read_update, remove, reply, taken,
+    unanswered, Book, Button, Call, Outcome, Update, CODE_FOR_MS,
 };
 use bellrope_core::engine::{Alert, Answer, Place, Plan, Status};
 use serde_json::{json, Value};
@@ -410,4 +411,13 @@ fn a_person_who_connected_gets_a_test_message() {
 #[test]
 fn a_code_works_for_fifteen_minutes() {
     assert_eq!(CODE_FOR_MS, 900_000);
+}
+
+/// The simulator has a copy of this, because it also runs with versions that don't have it.
+#[test]
+fn a_damaged_list_of_people_differs_from_no_answer() {
+    let read = |status, body| read_chats(status, body).map_err(|Failure(why)| why);
+    assert_eq!(read(200, r#"{"alex":101}"#), Ok([("alex".to_owned(), 101)].into()));
+    assert_eq!(read(500, "{}"), Err("the list of people is damaged".into()));
+    assert_eq!(read(200, "{broken"), Err("the list of people can't be read".into()));
 }

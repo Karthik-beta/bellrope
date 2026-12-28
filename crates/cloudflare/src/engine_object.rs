@@ -278,7 +278,7 @@ impl Others for Parts<'_> {
             self.log("held back", "");
             Delay::from(Duration::from_secs(3)).await; // others
         }
-        Ok(telegram_object::chats(self.env, names).await?) // others
+        telegram_object::chats(self.env, names).await // others
     }
 
     async fn tell(&self, call: telegram::Call) -> Option<String> {
