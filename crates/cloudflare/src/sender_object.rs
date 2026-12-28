@@ -1,14 +1,12 @@
 //! What a sender's request goes through before it reaches its alert, and the count of each sender's alerts.
 
-use crate::engine_object::{number, plan, post, post_text, route, to_store};
-use crate::senders::{find_sender, read_senders, read_text, Allowance, TEXT_BYTES};
+use crate::engine_object::{plan, post, post_text, route};
+use crate::senders::{count, find_sender, read_senders, read_text, TEXT_BYTES};
 use worker::js_sys::{Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::web_sys::ReadableStreamDefaultReader;
-use worker::{
-    console_log, durable_object, wasm_bindgen, Date, DurableObject, Env, Method, Request, Response, Result, State,
-};
+use worker::{console_log, durable_object, wasm_bindgen, DurableObject, Env, Method, Request, Response, Result, State};
 
 /// Answers a request to `/pager/`.
 ///
@@ -43,8 +41,8 @@ pub async fn receive(request: Request, env: &Env) -> Result<Response> {
         Ok(text) => text,
         Err((status, reason)) => return Response::error(reason, status),
     };
-    let count = env.durable_object("SENDER_COUNTS")?.get_by_name(&sender.name)?;
-    let counted = post(&count, "/").await?;
+    let counts = env.durable_object("SENDER_COUNTS")?.get_by_name(&sender.name)?;
+    let counted = post(&counts, "/").await?;
     if counted.status_code() != 200 {
         return Ok(counted);
     }
@@ -84,18 +82,9 @@ impl DurableObject for SenderCount {
 
     // Cloudflare delivers no other request while this one waits for storage, so none is counted twice or missed.
     async fn fetch(&self, _request: Request) -> Result<Response> {
-        let storage = self.state.storage();
-        // A count that can't be read must not stop an alert, so it starts again.
-        let saved = storage.get::<f64>("full_ms").await.ok().flatten();
-        let full_ms = saved.and_then(|saved| number(&saved.into())).unwrap_or_default();
-        let mut allowance = Allowance { full_ms };
         // With a wrong plan, the alert itself refuses to start and says why.
         let steps = plan(&self.env).map_or(0, |file| file.plan.waits_ms.len());
-        let taken = allowance.take(Date::now().as_millis(), steps);
-        if taken.is_ok() {
-            storage.put_raw("full_ms", to_store(allowance.full_ms)?).await?;
-        }
-        let Err(wait_ms) = taken else {
+        let Err(wait_ms) = count(&self.state.storage(), steps).await? else {
             return Response::ok("");
         };
         let seconds = wait_ms.div_ceil(1_000);

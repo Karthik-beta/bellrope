@@ -40,7 +40,7 @@ Common jobs, step by step. Each one ends with what "done" means. For every job, 
 
 ## Add a point where the code waits
 
-This is about each `.await` in `crates/cloudflare/src/pager.rs` and `engine_object.rs`.
+This is about each `.await` in `crates/cloudflare/src/pager.rs`, `alert.rs` and `engine_object.rs`.
 
 1. End the line with `// storage` if it only reads or changes storage, or with `// others` if other events of the same alert can run meanwhile. If the formatter moves the mark, put it on a line of its own above.
 2. Run `node tools/architecture.mjs`. It says which mark is right.
@@ -52,7 +52,7 @@ This is about each `.await` in `crates/cloudflare/src/pager.rs` and `engine_obje
 
 Alerts outlive the version that saved them, and a rollback gives them to the version before. A version that can't read an alert can't page anyone for it, so every version must read what the next one writes (ENG-11).
 
-What is stored: the numbers in `crates/cloudflare/src/saved.rs`, for an alert and for its entry in the list of open alerts, the names `alert`, `line:`, `timer:`, `key`, `text`, `names`, `answer`, `told` and `message:` in `engine_object.rs`, `open:` in `open_alerts.rs`, and `people` in `telegram_object.rs`. The data of a button that was sent is as permanent: `Button` in `telegram.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
+What is stored: the numbers in `crates/cloudflare/src/saved.rs`, for an alert and for its entry in the list of open alerts, the names `alert`, `line:`, `timer:`, `key`, `text`, `names`, `answer`, `told` and `message:` in `alert.rs`, `open:` in `list.rs`, `full_ms` in `senders.rs`, and `people` in `telegram.rs`. The data of a button that was sent is as permanent: `Button` in `telegram.rs`. The rule covers a new field, status, kind of timer or kind of history line, and a new name.
 
 1. **First release: read both, write the old one.** `Saved::read` learns version 2 and still reads version 1. A field that version 1 doesn't have gets a value that changes nothing. `Saved::write` stays as it is.
 2. Add fixed examples of version 2 next to `version_1_stays_readable` in `crates/cloudflare/tests/saved.rs`. Never change or remove an example.

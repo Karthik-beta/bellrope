@@ -48,9 +48,10 @@ pub const MOST_MESSAGES: u32 = 40;
 /// Everything the engine needs from the outside, for one alert.
 ///
 /// No change may be lost while a later one is kept, and nothing may leave the program before the changes
-/// that came first are stored. While storage is read or changed, no other event may be handled. Each `.await` here and
-/// in `engine_object.rs` is marked `// storage` if that holds, or `// others` if other events of the same alert can run
-/// meanwhile. After one of those, what was read before may be old. `spec/overlap.qnt` says what can happen (SIM-2).
+/// that came first are stored. While storage is read or changed, no other event may be handled. Each `.await` here, in
+/// `alert.rs` and in `engine_object.rs` is marked `// storage` if that holds, or `// others` if other events of the same
+/// alert can run meanwhile. After one of those, what was read before may be old. `spec/overlap.qnt` says what can happen
+/// (SIM-2).
 #[expect(async_fn_in_trait, reason = "only used inside this project, on one thread")]
 pub trait Host {
     /// What a failed call returns.
