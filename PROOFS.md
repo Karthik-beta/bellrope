@@ -64,6 +64,7 @@ To see whether this model finds real mistakes, `tools/model.mjs` takes away one 
 | Only people in the plan can answer, an old button changes nothing, everyone gets the last message, and earlier messages show who answered (TEL-1 to TEL-6, PLAN-5) | [`telegram.rs`](crates/cloudflare/tests/telegram.rs), and [`answers.test.ts`](tests/skeleton/answers.test.ts) with a pretend Telegram |
 | No log holds a token, a chat number, a name, a text or a code | `answers.test.ts` and `senders.test.ts`, for what happens in them |
 | Many alerts with random plans, delays, refusals, answers, crashes, lost alarms and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs). Each has an object of its own, so each is simulated by itself |
+| The whole pager with many alerts at once, when calls are late, lost or in the wrong order, objects stop, storage refuses, records are damaged and clocks jump. Once the faults stop, every accepted alert goes on in time (SIM-3, SIM-4) | [`whole_pager.rs`](crates/cloudflare/tests/whole_pager.rs), with the real code of the alerts, the list of open alerts, the senders' counts and the list of people, and a [pretend Cloudflare and Telegram](crates/cloudflare/tests/cloud/mod.rs). It is a simulation and not a proof |
 | The Worker's secret check, storage, timers and logs | `pager.test.ts` and `senders.test.ts`, in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
 
@@ -82,7 +83,7 @@ Verus and its solver Z3, `vstd` (its library has parts that are stated and not p
 ## Known gaps
 
 - **Contracts can be too weak.** Verus proves what a contract says, not what was meant. Contract changes are protected and shown in the pull request.
-- **The adapter isn't proven.** It is small and tested instead. The code that sets Cloudflare's single alarm is only tested in the local runtime, not by the simulation or the planted bugs. The second model has the alarm, but it isn't replayed against the code.
+- **The adapter isn't proven.** It is small and tested instead. The second model isn't replayed against the code. The simulator of the whole pager runs that code, but it can only find what its pretend Cloudflare does. It imitates what `engine_object.rs`, `open_alerts.rs`, `sender_object.rs` and `telegram_object.rs` do: which step a request starts, the call that wakes each late alert, the order of the count and the alert, and the way from a button to its alert. A mistake in those files is found only in the local runtime. Checking secrets, and reading a request's text or key, isn't simulated. An older version can't be run, so a new version is only simulated as a stop with another plan.
 - **`--no-cheating` misses some shortcuts,** such as axioms and foreign functions. [`proofs.mjs`](tools/proofs.mjs) looks for them in the text.
 - **cargo-mutants can't see inside `verus!`,** so it runs on a generated copy without the proof syntax.
 - **`rustfmt` doesn't format inside `verus!`.**

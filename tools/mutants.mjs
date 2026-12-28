@@ -44,7 +44,8 @@ if (isMain(import.meta.url)) {
     spawnSync("cargo", ["mutants", ...args, ...choice], {
       cwd: copy,
       encoding: "utf8",
-      env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target") },
+      // Every test runs again for each bug, so the simulator of the whole pager gets fewer seeds than in CI.
+      env: { ...process.env, CARGO_TARGET_DIR: join(copy, "target"), BELLROPE_PAGER_SEEDS: "160" },
     });
   const choice = [
     ...sources.flatMap((source) => ["--file", source]),
