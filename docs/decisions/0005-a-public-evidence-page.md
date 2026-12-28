@@ -22,7 +22,7 @@ Proposed, not decided: option 2 when the public launch is prepared, and option 1
 | --- | --- | --- |
 | Proofs | `mise run check:one -- proof` | It covers the core only, and only what each contract says |
 | Models | `mise run check:one -- model` | It is about the model, not the code |
-| Simulated histories | `mise run simulate` | A simulation is a test, not a proof. It runs one alert at a time |
+| Simulated histories | `mise run simulate` | A simulation is a test, not a proof. This command runs one alert at a time. The simulator of the whole pager, with many alerts, runs with the unit tests |
 | Planted bugs | `mise run check:one -- mutants`, and `model` | Which were missed. "All caught" is about the bugs that were planted, not all bugs |
 | Delivery times | none yet | Not measured |
 
