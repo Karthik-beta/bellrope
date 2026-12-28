@@ -83,6 +83,10 @@ test("only a pull request that explains every failure is dropped, otherwise the 
 test("the links to issues are kept, and comments aren't", () => {
   const body = "**Issue:** part of #17 and #20.\r\n<!-- closes #1 -->\nSee #3\nThis fixes #4\n**Issue:** none";
   assert.deepEqual(issueLines(body), ["Issue: part of #17 and #20.", "This fixes #4"]);
+  assert.deepEqual(issueLines("Fixes #1\n<!-- <!-- closes #2 -->\nFixes #3\n<!-- never closed\nFixes #4"), [
+    "Fixes #1",
+    "Fixes #3",
+  ]);
 });
 
 /**

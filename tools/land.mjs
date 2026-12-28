@@ -126,10 +126,18 @@ export const branchOf = (batch) => {
 /** @param {Opened} opened @param {number} pr */
 const holds = ({ headRefName }, pr) => headRefName.split("/")[1]?.split("-").includes(String(pr)) ?? false;
 
+/** The text without its comments. One that never closes goes on to the end, as on GitHub.
+ * @param {string} text */
+const withoutComments = (text) =>
+  text
+    .split("<!--")
+    .map((part, at) => (at === 0 ? part : part.split("-->").slice(1).join("-->")))
+    .join("");
+
 /** The lines of a pull request's text that name its issues.
  * @param {string} body */
 export const issueLines = (body) =>
-  lines(body.replaceAll("\r", "").replace(/<!--[\s\S]*?-->/g, ""))
+  lines(withoutComments(body.replaceAll("\r", "")))
     .filter((line) => /#\d/.test(line) && /^\*\*Issue:\*\*|\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? #\d/i.test(line))
     .map((line) => line.replaceAll("**", ""));
 
