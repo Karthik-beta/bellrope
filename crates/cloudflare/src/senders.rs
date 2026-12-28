@@ -9,8 +9,8 @@ const TEXT_LENGTH: usize = 3_000;
 pub const TEXT_BYTES: usize = 3 * TEXT_LENGTH;
 /// How many alerts one sender may start in a day of steady sending. An hour's share may come at once.
 ///
-/// shortcut: an estimate. One alert writes up to about 75 of the free plan's 100,000 stored rows a day, so
-/// this is less than half of them. Set it from the measurement in milestone 13.
+/// One alert with three steps wrote 33 of the free plan's 100,000 stored rows a day (`docs/engine.md`).
+/// shortcut: enough for plans with up to about 14 steps, repeats included. Longer ones need a lower limit.
 const STARTS_A_DAY: u64 = 600;
 const DAY_MS: u64 = 24 * 60 * 60_000;
 

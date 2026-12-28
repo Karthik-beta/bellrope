@@ -1,6 +1,6 @@
 # Proofs
 
-What is proven about Bellrope, what is only tested, and what has to be trusted. PROOF-1 to PROOF-5 are about the throwaway example, which goes once the engine runs. PROOF-6 to PROOF-11 are about the engine, which runs in tests and isn't deployed yet.
+What is proven about Bellrope, what is only tested, and what has to be trusted. PROOF-1 to PROOF-5 are about the throwaway example, which goes once the engine runs. PROOF-6 to PROOF-11 are about the engine, which runs in tests and in a test deployment.
 
 ## Proven
 

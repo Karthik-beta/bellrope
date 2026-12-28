@@ -559,7 +559,7 @@ If step 9 uncovers a new must-have, repeat from step 4 for that finding only. Th
 | F-16 | One timer that can’t be read holds up every alert, with a log entry every ten seconds. No version writes such a timer today | Change | A bad record harms one alert at most | Small | Phase 1 copies the fault | Good to have | Postponed to Phase 1, as a requirement of the engine |
 | F-17 | After a storage error, an alert that is due sooner can wait up to ten seconds longer | Change | Alerts stay on time | Small | A short delay | Good to have | Postponed to Phase 1 |
 | F-18 | A failure’s log entry can be invalid JSON, or name the wrong event | Change | Failures can be searched | Small | A failure is harder to find | Good to have | Postponed to Phase 1 |
-| F-19 | Some calls to the deployed Worker use more than the free plan’s 10 ms of CPU time: 12.0 ms was the slowest of 100, although half take about 1 ms (SKL-5) | Change | Cloudflare doesn’t cut calls off | A paid plan, or less work when the Worker starts | Cloudflare may stop calls that go over the limit often | Good to have | Postponed to Phase 1. No call failed |
+| F-19 | Some calls to the deployed Worker use more than the free plan’s 10 ms of CPU time: 12.0 ms was the slowest of 100, although half take about 1 ms (SKL-5) | Change | Cloudflare doesn’t cut calls off | A paid plan, or less work when the Worker starts | Cloudflare may stop calls that go over the limit often | Good to have | Postponed to Phase 1. No call failed. In milestone 13 the slowest of 2,614 calls used 9.9 ms |
 
 The review looked at commit `e63d41d` on 27 December 2026. Karthik delegated the decisions to the agent on the same day, and can change any of them.
 
@@ -622,7 +622,7 @@ The numbers go on from Phase 0. Each milestone is one or more small pull request
 | 10. One alert on Cloudflare | An object for each alert, with its storage, timers and history, and a pretend channel. The last message when nobody answers | SEND-1 to SEND-3, PLAN-2, PLAN-5, ENG-8 | A stop after any change loses no alert. A forced restart in Cloudflare’s own runtime changes nothing |
 | 11. Nothing is forgotten | The list of open alerts, the check each minute, damaged records, deletion after 30 days, and saved data from older versions | KEEP-2 to KEEP-4, ENG-9 to ENG-11, F-9, F-10, F-16 to F-18 | An alert whose timer was removed is still delivered. One damaged record among a hundred stops no other |
 | 12. Senders and plans | A secret for each sender, limits on requests and text, and a plan file that is checked before it is deployed | SEND-4 to SEND-6, PLAN-1 | Each rule refuses its broken example, with a reason |
-| 13. Measured on Cloudflare | The new engine deployed with made-up alerts, and its CPU time and stored rows measured | KEEP-5, F-19 | 99 of 100 requests of 1,000 alerts stay under 10 ms, and the limit for one sender is set from the result |
+| 13. Measured on Cloudflare | The new engine deployed with made-up alerts, and its CPU time and stored rows measured | KEEP-5, F-19 | Done on 27 December 2026: [99 of 100 requests stayed under 5.4 ms](engine.md#what-1000-alerts-cost), and the limit of 600 alerts a day for one sender stays. It doesn’t cover plans with more than about 14 steps yet |
 | 14. The example is removed | The Phase 0 counter, its storage and its tests are deleted, once each of its checks has a counterpart for the engine | The choice in [first-version.md](first-version.md) | The full check passes, and every gate still rejects its broken example |
 | 15. Telegram | Messages with buttons, answers, connecting a person with a code, and refusals | TEL-1 to TEL-6 | A pretend Telegram covers every case, then one real alert is answered on a phone |
 | 16. Install and show | A guide for installing, a guide for sending alerts, and a demo with made-up alerts | KEEP-6 | A fresh agent installs it in 15 minutes from the documents alone |
@@ -663,8 +663,8 @@ Cloudflare’s free plan, read on 27 December 2026 ([Workers](https://developers
 
 | Limit | What it means here |
 | --- | --- |
-| 10 ms of CPU time for each request and each scheduled run | Measured in milestone 13. The check each minute handles a fixed number of alerts in one run |
-| 100,000 rows written a day. Setting an alarm and deleting a row count too | A step writes about eight rows, so an alert that goes through nine steps writes about 75. That allows roughly 1,300 such alerts a day. This is an estimate until milestone 13 |
+| 10 ms of CPU time for each request and each scheduled run | Met in milestone 13: 5.3 ms for 99 of 100. The check each minute handles a fixed number of alerts in one run |
+| 100,000 rows written a day. Setting an alarm and deleting a row count too | A step writes about eight rows, so an alert that goes through nine steps writes about 75. That allows roughly 1,300 such alerts a day by estimate. Milestone 13 measured 33 rows for each alert with three steps, about a quarter less than estimated |
 | When the rows run out, objects can’t start until midnight UTC | One sender must not be able to cause this (SEND-6). It would stop every alert |
 | 100,000 requests a day, for Workers and for objects | The check each minute uses 1,440 of them |
 | 50 requests to other services in one run | One plan has at most 40 people, and PLAN-1 checks it |
@@ -693,7 +693,7 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 | Risk | Response |
 | --- | --- |
 | An alert is lost, and nobody notices | Two independent mechanisms, crash tests after every change, and the check each minute reports what it had to wake |
-| The free plan is too small for real use | Measured in milestone 13, before Telegram is built. Then fewer writes for each step, or the paid plan |
+| The free plan is too small for real use | Measured in milestone 13: it is enough for about 3,000 short alerts a day. If that is too few, fewer writes for each step, or the paid plan |
 | Telegram fails or limits the bot | The decision above. A second channel is a later phase |
 | The tests agree with the code, and both are wrong | The model is written apart from the code, and real alerts are sent on a phone |
 | The scope grows | Anything outside the 23 requirements goes to the backlog, and waits for the review |
@@ -702,7 +702,7 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 
 - [ ] All 23 requirements of the first version pass their check, or have an exception approved by Karthik
 - [ ] ENG-1 to ENG-11 are each shown by a proof, the model or a test, and `PROOFS.md` says which
-- [ ] 1,000 made-up alerts on Cloudflare all end as acknowledged, resolved or unanswered, and none is missing
+- [x] 1,000 made-up alerts on Cloudflare all end as acknowledged, resolved or unanswered, and none is missing
 - [ ] A real alert was sent by an agent, delivered by Telegram, answered on a phone, and came to rest
 - [ ] A fresh agent installed Bellrope and sent an alert from the documents alone
 - [ ] The Phase 0 example is gone, and every gate still rejects its broken example
@@ -746,3 +746,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.21 | 27 December 2026 | The first version’s requirements decided | Approved by Karthik |
 | 0.22 | 27 December 2026 | Phase 1 plan added: milestones 8 to 17, limits, risks and exit criteria. One decision about refused messages is open | Plan requested by Karthik |
 | 0.23 | 27 December 2026 | After refused messages, the plan waits before it repeats or ends (ENG-6, TEL-4) | Decided by Karthik |
+| 0.24 | 28 December 2026 | Milestone 13 done: 1,000 alerts measured on Cloudflare (KEEP-5), and the sender limit kept, with a gap for long plans (SEND-6) | Measurement requested by Karthik |

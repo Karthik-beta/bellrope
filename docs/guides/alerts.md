@@ -1,6 +1,6 @@
 # Send an alert
 
-One request starts an alert. Bellrope saves it, then goes through its plan step by step until someone answers or the plan runs out. It contacts people through Telegram. No real message was sent yet, so don't rely on it for real problems.
+One request starts an alert. Bellrope saves it, then goes through its plan step by step until someone answers or the plan runs out. It contacts people through Telegram. Only one person has tried it on a phone, so don't rely on it for real problems.
 
 You need two values, given as environment variables:
 

@@ -139,7 +139,7 @@ Only the maintainer deploys, or approves it for one session. The commands read `
 
   To send from CI instead, save the Worker's address as the Actions secret `MEASURE_URL`, and only the lines that start with `measure-` as `MEASURE_SENDERS`. Start the workflow "Measure", and download its file `sent` when it ends. Then run the same command with that file as `RESULT`: it only makes the report. CI never gets the Cloudflare token.
 
-  Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The tool has only been tried on made-up answers so far.
+  Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The result of the first run is in [what 1,000 alerts cost](../engine.md#what-1000-alerts-cost).
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
 
 **Done when** an alert is sent, and its count is 1 after about ten seconds.
