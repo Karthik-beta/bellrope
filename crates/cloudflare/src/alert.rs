@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// used all day would cost more to read each time.
 const MOST_LINES: usize = if cfg!(feature = "test-faults") { 20 } else { 400 };
 
+/// What a message says when its own text is no longer stored.
+const EARLIER: &str = "This was an earlier alert.";
+
 /// An answer to a request: the HTTP status and the body.
 pub type Reply = (u16, String);
 
@@ -349,7 +352,13 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             }
             _ => self.storage.delete("answer").await?, // storage
         }
-        let text = self.text().await?; // storage
+        // A new round can have brought a new text. With that one, the message would say that the new alert is over.
+        let now = self.load().await?.map(|(alert, _)| alert.place.round); // storage
+        let text = if now == Some(round) {
+            self.text().await? // storage
+        } else {
+            EARLIER.to_owned()
+        };
         for (chat, message_id, button) in messages {
             let call = telegram::answered(chat, message_id, &self.key, &text, &who, button);
             self.send(call).await; // others
