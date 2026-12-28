@@ -2,18 +2,18 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 12 are built. Milestone 15 is built and tested with a pretend Telegram. No real message was sent yet.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 13 are done. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet.
 
-**What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this ran in Cloudflare's local runtime, and none of it is deployed.
+**What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
-**Next:** deploy it, measure 1,000 made-up alerts (milestone 13), and answer one real alert on a phone (milestone 15). After that, the Phase 0 example is removed (milestone 14).
+**Next:** remove the Phase 0 example (milestone 14), and make the limit for one sender hold for long plans too (SEND-6). After that come the test with two people (milestone 15) and the install guide (milestone 16).
 
 ## Waiting for the maintainer
 
 | What | Why it waits |
 | --- | --- |
-| A Telegram bot, the plan with real people, and the new secrets | Only the maintainer can create the bot, and no secret goes through a chat. [The recipe](guides/recipes.md#deploy-the-skeleton) has the steps |
-| The first deployment of the engine | It adds Durable Object classes, so Cloudflare can't go back to the version before it (FAIL-7) |
+| A second person with a phone, for ten minutes | Milestone 15 needs two people who answer the same alert |
+| An empty Cloudflare account | Milestone 16 tests the install guide in it (KEEP-6) |
 | Registering for the badge (BDG-1) and with Codecov (BDG-4) | The maintainer signs up personally. The answers are in [best-practices.md](best-practices.md) |
 | Where Kiri keeps its storage (TOOL-3) | It lies on the C: drive now |
 
@@ -33,7 +33,7 @@ These weren't met or shown when Phase 0 closed. They stay open as work.
 
 ## For the next session
 
-- The skeleton is deployed on Cloudflare, with made-up alerts only. `mise run destroy` removes it.
+- The engine and the Phase 0 example are deployed on Cloudflare, with made-up alerts only. `mise run destroy` removes it.
 - CPU time on Cloudflare: read `workersInvocationsAdaptive` in its analytics. It needs no test deployment, unlike the stored logs.
 - The project's settings stop an agent from merging. The maintainer merges, or tells a session to, and opens protected files for one session with `BELLROPE_UNLOCK=1`.
 - The dev container needs about five minutes to build when its tools changed, and about one minute otherwise.

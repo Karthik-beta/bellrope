@@ -2,7 +2,7 @@
 
 **Status:** Approved by the maintainer on 27 December 2026, with every recommended choice.
 
-The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written, the core is proven, and it runs in Cloudflare's local runtime with a pretend Telegram. It isn't deployed yet, and no real message was sent.
+The engine takes an alert, contacts people in order, and keeps trying until someone answers or the alert is clearly marked unanswered. This page says what that means. The model is written, the core is proven, and it runs in Cloudflare's local runtime with a pretend Telegram. It is deployed for tests, where one person has answered alerts on a phone.
 
 ## The life of an alert
 
@@ -31,7 +31,7 @@ A refused request saves nothing (SEND-5):
 | 429 | This sender started too many alerts. The `Retry-After` header says how many seconds to wait |
 | 500 | The alert can't be read or saved, or the list of senders is wrong. Nothing was accepted |
 
-A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. The numbers are estimates until milestone 13. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
+A sender can start 25 alerts at once, and then one every 144 seconds, which is 600 a day (SEND-6). A request that joins an open alert counts too. Reading and resolving don't. That uses about a fifth of the free plan's stored rows with [the plan that was measured](#what-1000-alerts-cost). By estimate, it stays below the whole of them for plans with up to 14 steps, repeats included. **Longer plans aren't covered yet:** a plan can have 120 steps, and then one sender could use up the day. The count is saved, at one stored row for each start, so it survives a restart. The limit covers alerts, not requests: a sender that sends 100,000 requests in a day still uses up the free plan, even if all are refused.
 
 ## What a person gets
 
@@ -105,9 +105,26 @@ Measured on Cloudflare on 27 December 2026. Both versions got the same 60 made-u
 | Median CPU time | 0.9 ms | 0.9 ms |
 | Slowest CPU time, limit 10 ms | 7.2 ms | 8.3 ms |
 
-So each alert gets its own object. The example writes four stored rows for each alert, and the free plan allows 100,000 a day. The engine will write more, one set for each step. Cloudflare didn't report storage use for the separate objects in time, so that is still to be measured (KEEP-5).
+So each alert gets its own object. The example writes four stored rows for each alert, and the free plan allows 100,000 a day. The engine writes more, as the next section shows.
 
 An object for each alert can't list the others. A list of open alerts is needed for ENG-10, and it is saved before "accepted" is answered (KEEP-2).
+
+## What 1,000 alerts cost
+
+Measured on Cloudflare on 27 December 2026, with [alerts sent from CI](https://github.com/Karthik-beta/bellrope/actions/runs/52134283452). The plan had three steps, and nobody in it was connected, so every step was refused at once. Half of the alerts were resolved straight away. The others ran out, and their last message was tried for an hour.
+
+| | Result | Free plan |
+| --- | --- | --- |
+| Alerts that ended as they should | 1,000 of 1,000 | |
+| Requests that failed or were refused | 0 of 2,500 | |
+| CPU time of the Worker, median | 1.1 ms | 10 ms |
+| CPU time of the Worker, 99 of 100 | 5.3 ms | 10 ms |
+| CPU time of the Worker, slowest | 9.9 ms | 10 ms |
+| CPU time of the objects, average | 2.1 ms | |
+| Stored rows written for each alert | 33 | 100,000 a day, so about 3,000 such alerts |
+| Requests to objects for each alert | 32 | 100,000 a day, so about 3,100 such alerts |
+
+So KEEP-5 is met. Three things aren't shown: Cloudflare gives no percentiles for the objects, no message was delivered, and alerts with more steps cost more.
 
 ## Not in the first version
 

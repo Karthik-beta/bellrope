@@ -12,8 +12,8 @@ const MINUTE_MS = 60_000;
 const CPU_LIMIT_MS = 10;
 /** The free plan's limits for one day: requests to Workers, requests to objects, and stored rows written. */
 const DAY = 100_000;
-/** Counted by hand in the adapter's code. The report shows the real number.
- * shortcut: assumes that no message is taken, so the last one is tried for an hour. Correct them after the first run. */
+/** Counted by hand in the adapter's code. The first run wrote 33 rows for each alert, and this says 45. That is on the
+ * safe side: it can only refuse a run too early. It assumes that no message is taken, so the last is tried for an hour. */
 const ROWS = { start: 1, step: 9, resolve: 4, lastMessage: 30 };
 /** How many alerts one sender may start at once, from STARTS_A_DAY in senders.rs. */
 const STARTS_AT_ONCE = 25;
