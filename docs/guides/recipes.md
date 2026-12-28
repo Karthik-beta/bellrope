@@ -104,6 +104,8 @@ Only the maintainer deploys, or approves it for one session. The commands read `
   for at in $(seq 0 39); do mise run setup:sender -- FILE "measure-$at"; done
   ```
 
+  An alert is accepted only if someone in the plan is connected, and that person would get every message. So deploy a test Worker of its own for this, with `TELEGRAM_URL` set to an address where nobody answers.
+
   Deploy with the file, then run `mise run measure -- RESULT --secrets-file FILE` with `ALERT_URL` set, and a token that can read Account Analytics. It takes about two and a half hours.
 
   To send from CI instead, save the Worker's address as the Actions secret `MEASURE_URL`, and only the lines that start with `measure-` as `MEASURE_SENDERS`. Start the workflow "Measure", and download its file `sent` when it ends. Then run the same command with that file as `RESULT`: it only makes the report. CI never gets the Cloudflare token.

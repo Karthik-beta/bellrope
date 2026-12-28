@@ -120,6 +120,18 @@ test("a resolved alert contacts nobody else, and its key can start again", async
   await call("POST", "over/resolve");
 });
 
+test("only the latest history is shown, in order", async () => {
+  // Two lines for each start, and here twenty are shown.
+  for (let starts = 0; starts < 11; starts += 1) {
+    await call("POST", "often");
+    await call("POST", "often/resolve");
+  }
+  const [, { history }] = await call("GET", "often");
+  assert.equal(history.length, 20);
+  assert.equal(history.at(-1)?.what, "resolved");
+  assert.ok(history.every(({ at_ms }, index) => at_ms >= (history[index - 1]?.at_ms ?? 1)));
+});
+
 test("an alert that ended is deleted, and its old round never comes back", async () => {
   // For this key, almost all of the 30 days have already passed.
   const [, first] = await call("POST", "old-1");
