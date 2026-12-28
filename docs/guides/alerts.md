@@ -27,7 +27,7 @@ An answer like this one means **accepted**. The alert was saved, and its timer s
 { "status": "open", "round": 1798370000000, "step": 0, "history": [{ "at_ms": 1798370000000, "what": "opened", "round": 1798370000000, "step": 0 }] }
 ```
 
-Any other answer, or none, means that you can't rely on it. Send the same key again. That is safe, because an open alert is never started twice.
+Any other answer, or none, means that you can't rely on it. Send the same key again. That is safe while the alert is open, because it is never started twice. If someone answered in the meantime, the same key contacts everyone again.
 
 ## Read
 
@@ -45,6 +45,16 @@ curl --silent --show-error --fail \
 | `unanswered` | The plan ran out. Everyone in it gets one last message, so find another way |
 
 `history` lists every attempt and answer with its time, in milliseconds since 1970: `opened`, `taken` (Telegram took the message, which doesn't show that anyone read it), `refused`, `timed out`, `missed`, `acknowledged` and `resolved`. `step` counts from zero. `round` is higher each time the same key starts again. Only the latest 400 lines are shown, which is more than one round can have. An alert is deleted 30 days after it ended.
+
+## Check until someone answers
+
+Accepted doesn't mean that a person knows. If Bellrope, Cloudflare or Telegram stops working, nothing inside Bellrope can say so. Whoever sends an alert has to notice.
+
+1. Before you send, know how long the problem can wait, and how to reach a person without Bellrope.
+2. Read the alert every five minutes until its `status` is `acknowledged` or `resolved`.
+3. Use the other way at once if the alert is `unanswered`, if the time is over, or if Bellrope gives no good answer to two requests in a row.
+
+If you have no other way to reach a person, say so to whoever gave you the task, before you rely on Bellrope.
 
 ## Resolve
 

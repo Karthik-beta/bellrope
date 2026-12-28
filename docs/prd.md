@@ -708,7 +708,7 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 - [ ] A real alert was sent by an agent, delivered by Telegram, answered on a phone, and came to rest
 - [ ] A fresh agent installed Bellrope and sent an alert from the documents alone
 - [x] The Phase 0 example is gone, and every gate still rejects its broken example
-- [ ] The threat model and the list of failures have no open question about a real alert
+- [x] The threat model and the list of failures have no open question about a real alert
 
 ## Upcoming phases
 
@@ -751,3 +751,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.24 | 28 December 2026 | Milestone 13 done: 1,000 alerts measured on Cloudflare (KEEP-5), and the sender limit kept, but lowered for long plans (SEND-6) | Measurement requested by Karthik |
 | 0.25 | 28 December 2026 | Milestone 14 done: the Phase 0 example removed from the code and from Cloudflare | Deletion approved by Karthik |
 | 0.26 | 28 December 2026 | A refused message is tried again while the plan waits (ENG-6, TEL-4), and the sender limit is lower for plans of more than 8 steps (SEND-6). Found in the review of Phase 1 | Decisions delegated by Karthik |
+| 0.27 | 28 December 2026 | If the whole pager stops, the sender has to notice: it checks until someone answers (FAIL-3, FAIL-5, FAIL-9, FAIL-10) | Decided by Karthik |
