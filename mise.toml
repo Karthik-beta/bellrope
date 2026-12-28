@@ -69,6 +69,10 @@ run = "node tools/find.mjs"
 description = "Build the files of a release, without publishing them"
 run = "node tools/release.mjs"
 
+[tasks.demo]
+description = "Show three made-up alerts from start to end, with pretend people and a pretend Telegram"
+run = "node tests/skeleton/demo.ts"
+
 [tasks.trial]
 description = "Ask an agent to send an alert with nothing but the guide: mise run trial -- COMMAND"
 run = "node tests/agents/trial.ts"
@@ -76,6 +80,23 @@ run = "node tests/agents/trial.ts"
 [tasks.plan]
 description = "Check a plan file: mise run plan -- FILE"
 run = "cargo run --quiet --locked --package bellrope-cloudflare --bin plan --"
+
+[tasks."setup:secrets"]
+description = "For a person: ask for the bot's token, and make the file with every secret: mise run setup:secrets -- FILE"
+raw = true
+run = "node tools/setup.mjs secrets"
+
+[tasks."setup:sender"]
+description = "Add a sender to the secrets file, without showing its secret: mise run setup:sender -- FILE NAME"
+run = "node tools/setup.mjs sender"
+
+[tasks."setup:telegram"]
+description = "Tell Telegram where the Worker is, and check what it kept: mise run setup:telegram -- FILE URL"
+run = "node tools/setup.mjs telegram"
+
+[tasks."setup:invite"]
+description = "Make a link that connects a person in the plan: mise run setup:invite -- FILE URL NAME"
+run = "node tools/setup.mjs invite"
 
 [tasks.deploy]
 description = "Check the plan, and deploy the Worker with it to Cloudflare"

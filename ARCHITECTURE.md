@@ -9,7 +9,7 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | `spec/` | A Quint model of the protocol |
 | `tests/agents/` | Tests whether an agent can send an alert with nothing but its guide |
 | `tests/gates/` | Deliberately broken examples that every check must reject |
-| `tests/skeleton/` | Made-up alerts from end to end, in Cloudflare's local runtime with a pretend Telegram |
+| `tests/skeleton/` | Made-up alerts from end to end, in Cloudflare's local runtime with a pretend Telegram. The demo is here too |
 | `fuzz/` | Fuzzing targets, run each night. A workspace of its own, because it needs a nightly compiler |
 | `tools/` | Small scripts used by the tasks in `mise.toml` |
 | `docs/` | Requirements, status and other documents. Copied to the wiki after each merge |

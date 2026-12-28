@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { dependencyProblems, missingLints, outsideUses } from "./architecture.mjs";
 import { CASES } from "../tests/gates/cases.mjs";
@@ -36,6 +37,7 @@ import { dealt, withoutProofs } from "./mutants.mjs";
 import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
 import { secretsIn } from "./secrets.mjs";
+import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken } from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
@@ -743,3 +745,206 @@ test("a wrong setting is named, and its value is never repeated", () => {
   assert.throws(() => readSettings(sending), /CLOUDFLARE_API_TOKEN is missing/);
   assert.deepEqual(readSettings(sending, undefined, true).secrets, ["one", "two"], "sending needs no token");
 });
+
+const TOKEN = `42:${"t".repeat(40)}`;
+
+/** Runs a test with the path of a secrets file that doesn't exist yet.
+ * @param {(file: string) => unknown} use */
+async function withSecrets(use) {
+  const folder = mkdtempSync(join(tmpdir(), "bellrope-setup-"));
+  try {
+    await use(join(folder, "secrets.json"));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+
+/** @param {string} file */
+const saved = (file) => /** @type {Record<string, string>} */ (JSON.parse(readFileSync(file, "utf8")));
+
+/** @typedef {{ path: string, body: string, authorization: string | undefined }} Asked */
+
+/** Answers requests on this machine, as Telegram or the Worker would.
+ * @param {(asked: Asked) => [number, unknown]} answer @param {(address: string, asked: Asked[]) => Promise<void>} use */
+async function withServer(answer, use) {
+  /** @type {Asked[]} */
+  const asked = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (/** @type {Buffer} */ bytes) => (body += bytes.toString()));
+    request.on("end", () => {
+      const one = { path: request.url ?? "", body, authorization: request.headers.authorization };
+      asked.push(one);
+      const [status, reply] = answer(one);
+      response.writeHead(status).end(typeof reply === "string" ? reply : JSON.stringify(reply));
+    });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", () => done(undefined)));
+  try {
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    await use(`http://127.0.0.1:${port}`, asked);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+/** A pretend Telegram that keeps the webhook. `change` alters what it says about the webhook later.
+ * @param {object} [change] @returns {(asked: Asked) => [number, unknown]} */
+function pretendTelegram(change = {}) {
+  let webhook = {};
+  return ({ path, body }) => {
+    if (!path.startsWith(`/bot${TOKEN}/`)) return [401, { ok: false, error_code: 401, description: "Unauthorized" }];
+    const method = path.split("/").pop();
+    if (method === "getMe") return [200, { ok: true, result: { username: "made_up_bot" } }];
+    if (method === "setWebhook") webhook = /** @type {object} */ (JSON.parse(body));
+    return [200, { ok: true, result: method === "setWebhook" ? true : { ...webhook, ...change } }];
+  };
+}
+
+/** A pretend Telegram that refuses everything.
+ * @param {number} error_code @param {string} description @returns {() => [number, unknown]} */
+const refuses = (error_code, description) => () => [error_code, { ok: false, error_code, description }];
+
+test("the secrets file gets a new secret for each use, and is never replaced", () =>
+  withSecrets((file) => {
+    createSecrets(file, TOKEN);
+    const { SENDERS = "", OWNER_SECRET = "", TELEGRAM_TOKEN, TELEGRAM_SECRET = "" } = saved(file);
+    assert.equal(TELEGRAM_TOKEN, TOKEN);
+    assert.match(SENDERS, /^agent [0-9a-f]{64}$/);
+    for (const secret of [OWNER_SECRET, TELEGRAM_SECRET]) assert.match(secret, /^[0-9a-f]{64}$/);
+    assert.equal(new Set([SENDERS.split(" ")[1], OWNER_SECRET, TELEGRAM_SECRET]).size, 3);
+    const before = readFileSync(file, "utf8");
+    assert.throws(() => createSecrets(file, TOKEN), /already exists/);
+    assert.equal(readFileSync(file, "utf8"), before);
+
+    const other = `43:${"n".repeat(40)}`;
+    replaceToken(file, other);
+    assert.deepEqual(saved(file), { ...JSON.parse(before), TELEGRAM_TOKEN: other }, "only the token changes");
+  }));
+
+test("a secrets file inside a repository, and a token that can't be one, are refused", () =>
+  withSecrets((file) => {
+    for (const inside of ["secrets.json", "docs/secrets.json"])
+      assert.throws(() => createSecrets(join(root, inside), TOKEN), /inside a repository/);
+    for (const wrong of ["", "hidden", `${TOKEN}/x`, `${TOKEN}\n1`])
+      assert.throws(() => createSecrets(file, wrong), { message: /^That isn't a bot token/ });
+    writeFileSync(join(file, "..", ".git"), "gitdir: elsewhere");
+    assert.throws(() => createSecrets(file, TOKEN), /inside a repository/, "another checkout counts too");
+  }));
+
+test("a sender is added without changing the others or showing a secret", () =>
+  withSecrets((file) => {
+    createSecrets(file, TOKEN);
+    const before = saved(file);
+    const said = [addSender(file, "disk"), addSender(file, "disk")];
+    const { SENDERS = "", ...rest } = saved(file);
+    assert.deepEqual({ ...rest, SENDERS: before.SENDERS }, before);
+    const senders = SENDERS.split("\n");
+    assert.deepEqual(
+      senders.map((line) => line.split(" ")[0]),
+      ["agent", "disk", "disk"],
+    );
+    assert.equal(new Set(senders).size, 3);
+    assert.match(said[1] ?? "", /disk now has 2 secrets/);
+    for (const line of senders) assert.ok(!said.join().includes(line.split(" ")[1] ?? ""));
+    for (const wrong of ["", "two words", "a\nb", "x".repeat(65)])
+      assert.throws(() => addSender(file, wrong), /1 to 64 letters, digits or hyphens/);
+    writeFileSync(file, "hidden");
+    assert.throws(() => addSender(file, "disk"), { message: `${file} isn't JSON` });
+  }));
+
+test("a token that a person types is never shown, and only a terminal can give it", async () => {
+  const [input, output] = [new PassThrough(), new PassThrough()];
+  let shown = "";
+  output.on("data", (/** @type {Buffer} */ bytes) => (shown += bytes.toString()));
+  const answer = ask("Token: ", input, output);
+  input.write(`${TOKEN}x\x7f\r`);
+  assert.equal(await answer, TOKEN);
+  const stopped = ask("Token: ", input, output);
+  input.write("\x03");
+  await assert.rejects(stopped, /Nothing was saved/);
+  assert.equal(shown, "Token: \nToken: \n");
+
+  await withSecrets((file) => {
+    const run = spawnSync(process.execPath, [join(root, "tools", "setup.mjs"), "secrets", file], {
+      input: `${TOKEN}\n`,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /A person has to run this in a terminal/);
+    assert.throws(() => readFileSync(file), /ENOENT/);
+  });
+});
+
+test("Telegram gets the address and the shared secret, and is asked what it kept", () =>
+  withSecrets(async (file) => {
+    createSecrets(file, TOKEN);
+    await withServer(pretendTelegram(), async (api, asked) => {
+      const { facts, problems } = await connectTelegram(file, "https://pager.example.invalid", false, api);
+      assert.deepEqual(problems, []);
+      assert.match(facts.join("\n"), /@made_up_bot sends .* to https:\/\/pager\.example\.invalid\/telegram/);
+      assert.deepEqual(JSON.parse(asked.find(({ path }) => path.endsWith("/setWebhook"))?.body ?? ""), {
+        url: "https://pager.example.invalid/telegram",
+        secret_token: saved(file).TELEGRAM_SECRET,
+        allowed_updates: ["message", "callback_query"],
+      });
+      const fixed = await connectTelegram(file, "http://127.0.0.1", true, api);
+      assert.deepEqual(fixed.problems, []);
+      assert.match(fixed.facts.join("\n"), /only to 127\.0\.0\.1/);
+      assert.match(asked.findLast(({ path }) => path.endsWith("/setWebhook"))?.body ?? "", /"ip_address":"127.0.0.1"/);
+      await assert.rejects(connectTelegram(file, "http://pager.example.invalid", false, api), /start with https/);
+    });
+    const kept = { url: "", allowed_updates: ["message"], last_error_date: 1, last_error_message: "Wrong response" };
+    await withServer(pretendTelegram(kept), async (api) => {
+      const { facts, problems } = await connectTelegram(file, "https://pager.example.invalid", false, api);
+      assert.match(problems.join("\n"), /kept another address[^]*doesn't send every kind/);
+      assert.match(facts.join("\n"), /1970-01-01T00:00:01.000Z: Wrong response/);
+    });
+  }));
+
+test("a problem with Telegram never shows the token", () =>
+  withSecrets(async (file) => {
+    createSecrets(file, TOKEN);
+    /** @param {string} api @param {RegExp} reason */
+    const fails = (api, reason) =>
+      assert.rejects(
+        connectTelegram(file, "https://pager.example.invalid", false, api),
+        (/** @type {Error} */ error) => {
+          assert.match(error.message, reason);
+          assert.ok(!`${error.stack} ${String(error.cause)}`.includes(TOKEN));
+          return true;
+        },
+      );
+    await withServer(refuses(400, `Failed to resolve host for ${TOKEN}`), (api) => fails(api, /--fixed-ip/));
+    await withServer(refuses(401, "Unauthorized"), (api) => fails(api, /--replace-token/));
+    await withServer(
+      () => [502, "<html>"],
+      (api) => fails(api, /no usable answer to getMe/),
+    );
+    await fails("http://127.0.0.1:1", /no usable answer to getMe/);
+  }));
+
+test("a person gets a link with a code, and a refusal says why", () =>
+  withSecrets(async (file) => {
+    createSecrets(file, TOKEN);
+    await withServer(pretendTelegram(), async (api) => {
+      await withServer(
+        () => [200, "ABCDEFGHJKMNPQRS"],
+        async (address, asked) => {
+          assert.equal(await inviteLink(file, address, "alex", api), "https://t.me/made_up_bot?start=ABCDEFGHJKMNPQRS");
+          const authorization = `Bearer ${saved(file).OWNER_SECRET}`;
+          assert.deepEqual(asked, [{ path: "/invite", body: "alex", authorization }]);
+        },
+      );
+      await withServer(
+        () => [401, "the secret is missing or wrong"],
+        (address) => assert.rejects(inviteLink(file, address, "alex", api), /401: the secret is missing or wrong/),
+      );
+      await withServer(
+        () => [200, "<html>"],
+        (address) => assert.rejects(inviteLink(file, address, "alex", api), /isn't a code/),
+      );
+      await assert.rejects(inviteLink(file, "http://127.0.0.1:1", "alex", api), /127\.0\.0\.1:1 gave no answer/);
+    });
+  }));
