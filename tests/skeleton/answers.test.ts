@@ -21,7 +21,7 @@ import { type Message, pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; history: { what: string; step: number }[] };
 
-const [alex, sam, stranger] = [4_503_599_627_001, 4_503_599_627_002, 4_503_599_627_003];
+const [alex, sam, stranger, kim] = [4_503_599_627_001, 4_503_599_627_002, 4_503_599_627_003, 4_503_599_627_004];
 const text = "The made-up *disk* is full";
 const telegram = await pretendTelegram(bot.token);
 const plan = (...lines: string[]) => [`PLAN:${lines.join("\n")}`, `TELEGRAM_URL:${telegram.url}`];
@@ -38,6 +38,8 @@ async function restart(vars: string[]): Promise<void> {
 before(async () => {
   await start(usual);
   await hook(telegram);
+  // Here and not in a test, so that each test can also run alone.
+  codes.push(await connect(telegram, "alex", alex), await connect(telegram, "sam", sam));
 });
 after(async () => {
   await clean();
@@ -76,21 +78,22 @@ const last = (chat: number) => about("last", chat).filter((sent) => sent.text.in
 const refusals = () => output().match(/"alert_id":"last",.*"sendMessage got status 429"/g)?.length ?? 0;
 
 test("only the owner makes a code, and only a code connects someone, once", async () => {
-  for (const wrong of ["", "wrong", senders[0]?.secret ?? ""]) assert.equal((await invite("alex", wrong))[0], 401);
+  const already = telegram.messages.length;
+  for (const wrong of ["", "wrong", senders[0]?.secret ?? ""]) assert.equal((await invite("kim", wrong))[0], 401);
   assert.equal((await invite("Not a name"))[0], 400);
-  const [status, code] = await invite("alex");
+  const [status, code] = await invite("kim");
   assert.equal(status, 200);
   assert.match(code, /^[0-9A-Z]{16}$/);
   codes.push(code);
   assert.equal(await telegram.write(stranger, "hello"), 200);
-  assert.equal(await telegram.write(alex, `/start ${code}`), 200);
+  assert.equal(await telegram.write(kim, `/start ${code}`), 200);
   assert.equal(await telegram.write(stranger, code), 200);
   assert.deepEqual(
-    telegram.messages.map(({ chat_id, text: said }) => [chat_id, said.startsWith("This is a test message.")]),
-    [[alex, true]],
+    telegram.messages
+      .slice(already)
+      .map(({ chat_id, text: said }) => [chat_id, said.startsWith("This is a test message.")]),
+    [[kim, true]],
   );
-  codes.push(await connect(telegram, "sam", sam));
-  assert.equal(telegram.messages.length, 2);
 });
 
 test("a request without the agreed secret is refused", async () => {
@@ -269,7 +272,17 @@ test("no log holds a token, a secret, a code, a chat number, a name or a text", 
   await restart([`PLAN:step alex 10m`, "TELEGRAM_URL:http://127.0.0.1:9"]);
   await call("POST", "unreachable");
   await until("the log", () => /"alert_id":"unreachable",.*"sendMessage got no answer"/.exec(output()) ?? undefined);
-  const hidden = [bot.token, bot.secret, owner, ...codes, String(alex), String(sam), String(stranger), "*disk*"];
+  const hidden = [
+    bot.token,
+    bot.secret,
+    owner,
+    ...codes,
+    String(alex),
+    String(sam),
+    String(stranger),
+    String(kim),
+    "*disk*",
+  ];
   for (const secret of hidden) assert.ok(!output().includes(secret), "a private value is in the output");
   // Wrangler itself prints the plan when it starts, so for the names only Bellrope's own lines count.
   const own = output()
