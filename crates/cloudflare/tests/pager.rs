@@ -169,6 +169,23 @@ fn a_message_that_goes_out_late_still_leaves_time_to_answer() {
 }
 
 #[test]
+fn the_wait_starts_again_only_after_a_minute_or_half_of_it() {
+    const MINUTE: u64 = 60_000;
+    for (wait_ms, limit_ms) in [(5 * MINUTE, MINUTE), (MINUTE, MINUTE / 2)] {
+        for (late_ms, due_ms) in [(limit_ms, wait_ms), (limit_ms + 1, limit_ms + 1 + wait_ms)] {
+            let host = Pocket::default();
+            receive(&host, &plan(&[wait_ms], None)).unwrap();
+            host.now_ms.set(late_ms);
+            assert_eq!(
+                now(wake(&host)),
+                Ok(Some(due_ms)),
+                "{late_ms} ms late with a wait of {wait_ms} ms"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_new_round_drops_the_last_message_of_the_one_before() {
     let host = Pocket::default();
     host.refuses_last.set(true);
