@@ -2,7 +2,7 @@
 // Usage: honesty.mjs [list]. CI sets PR_BODY to the pull request's text, even an empty one. When it isn't set, only tests are checked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { base, changedFiles, git, isMain, lines, read, report, root } from "./lib.mjs";
+import { base, changedFiles, formal, git, isMain, lines, read, report, root } from "./lib.mjs";
 
 /** What a change may not touch without saying so. A folder covers everything in it. */
 export const PROTECTED = [
@@ -139,13 +139,15 @@ if (isMain(import.meta.url)) {
     const files = changed.filter((file) => TESTS.test(file));
     const now = files.filter((file) => existsSync(join(root, file))).flatMap((file) => testNames(read(file)));
     const body = process.env.PR_BODY;
+    const unsaid = body !== undefined ? unmentioned(body, paths, functions) : [];
     report([
       ...lostTests(
         files.flatMap((file) => testNames(before(file))),
         now,
         git("log", "--format=%B", `${base()}..HEAD`),
       ),
-      ...(body !== undefined ? unmentioned(body, paths, functions) : []),
+      // The list keeps the maintainer's own changes honest. Someone new can't know it, and the maintainer reads theirs.
+      ...formal(unsaid),
     ]);
   }
 }

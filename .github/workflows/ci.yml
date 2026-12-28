@@ -71,10 +71,12 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          # Form is only a hint for people outside the project, and for what is merged already.
+          GUEST: ${{ !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
         # Only a pull request has a description. An empty one still counts (CHT-1).
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then unset PR_BODY; fi
-          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY bellrope-dev mise run check --group "$GROUP"
+          docker run --rm -v "$PWD:/workspace" -e CHECK_BASE -e CHECK_ALL -e PR_BODY -e GUEST bellrope-dev mise run check --group "$GROUP"
       # For the report. If the checks never started, there is no file.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

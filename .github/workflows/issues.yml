@@ -8,6 +8,8 @@ permissions: {}
 
 jobs:
   format:
+    # Only for the maintainer's own issues. Anyone else writes as they like, and can't set labels.
+    if: contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
