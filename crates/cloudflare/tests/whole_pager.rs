@@ -249,7 +249,11 @@ fn mishap(run: &mut Run, count: u64) {
 
 /// Things go wrong for a while. All of it is decided here, by the seed.
 fn trouble(seed: u64, watch: bool) -> Run {
-    let cloud = Cloud::new(seed);
+    trouble_in(&Cloud::new(seed), watch)
+}
+
+fn trouble_in(cloud: &Rc<Cloud>, watch: bool) -> Run {
+    let cloud = cloud.clone();
     cloud.timeline.replace(watch.then(Vec::new));
     connect(&cloud);
     let plan = plan(&cloud);
@@ -271,6 +275,8 @@ fn trouble(seed: u64, watch: bool) -> Run {
         refuse_change: 0,
     };
     let refuse_change = some(200);
+    let quiet = cloud.quiet.get();
+    let faults = if quiet { Faults::default() } else { faults };
     cloud.presses.set(cloud.below(400));
     let many = match cloud.below(20) {
         0 => 90,
@@ -297,6 +303,7 @@ fn trouble(seed: u64, watch: bool) -> Run {
         cloud.run_until(start_ms + minute * MINUTE);
         // A time in which nothing can be written, as when the store is full or the day's limit is used up.
         let refuse_change = match cloud.below(10) {
+            _ if quiet => 0,
             0 => 1000,
             1..4 => refuse_change,
             // An outage often lasts longer than a minute.
@@ -308,7 +315,9 @@ fn trouble(seed: u64, watch: bool) -> Run {
             refuse_change,
             ..faults
         });
-        mishap(&mut run, count);
+        if !quiet {
+            mishap(&mut run, count);
+        }
     }
     cloud.note(|| "the faults stop".into());
     cloud.refuse(false, 0);
@@ -910,4 +919,10 @@ fn an_earlier_message_never_takes_a_new_text() {
             "The door is open\n\nAlert key-0"
         ]
     );
+}
+
+/// Writes what happens in each seed to the file in `BELLROPE_HISTORY`, for `tools/behaviour.mjs` (SIM-7).
+#[test]
+fn history_of_every_seed() {
+    cloud::history::export();
 }
