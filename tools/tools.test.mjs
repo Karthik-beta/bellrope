@@ -18,7 +18,7 @@ import { finding } from "./finish.mjs";
 import { shares } from "./gates.mjs";
 import { refusal } from "./guard.mjs";
 import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
-import { git, lines, part, read, root } from "./lib.mjs";
+import { formal, git, lines, part, read, root } from "./lib.mjs";
 import {
   alertProblems,
   caller,
@@ -340,6 +340,25 @@ test("the model names every property that must hold, with its line", () => {
   const found = properties(spec);
   assert.equal(found.size, 9);
   for (const [name, line] of found) assert.ok(spec.split("\n")[line - 1]?.includes(`val ${name} =`), name);
+});
+
+test("form is only a hint for a pull request from outside, and the rest still counts", (t) => {
+  assert.match(problem("Fix typo", true) ?? "", /no sign-off/);
+  assert.equal(problem("Fix typo\n\nSigned-off-by: A <a@example.invalid>", true), undefined);
+  assert.match(problem("Fix\n\nGenerated with Codex\n\nSigned-off-by: A <a@example.invalid>", true) ?? "", /AI tool/);
+  const association = `contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.`;
+  assert.ok(
+    read(".github/workflows/ci.yml").includes(`GUEST: \${{ !${association}pull_request.author_association) }}`),
+  );
+  assert.ok(read(".github/workflows/issues.yml").includes(`if: ${association}issue.author_association)`));
+  const shown = t.mock.method(console, "log", () => {});
+  const before = process.env.GUEST;
+  t.after(() => (before === undefined ? delete process.env.GUEST : (process.env.GUEST = before)));
+  process.env.GUEST = "false";
+  assert.deepEqual(formal(["x"]), ["x"]);
+  process.env.GUEST = "true";
+  assert.deepEqual(formal(["x"]), []);
+  assert.deepEqual(shown.mock.calls[0]?.arguments, ["::notice title=Only a hint. The maintainer takes care of it::x"]);
 });
 
 test("a failure stays within 40 lines", () => {

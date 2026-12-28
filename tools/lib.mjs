@@ -22,6 +22,18 @@ export const gh = (...args) =>
     maxBuffer: 1 << 28,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+/** Whether CI checks a pull request from outside the project, or what is merged already. Only then is form a hint. */
+export const isGuest = () => process.env.GUEST === "true";
+/** Shows something on the pull request that doesn't have to be fixed.
+ * @param {string} text */
+export const hint = (text) => console.log(`::notice title=Only a hint. The maintainer takes care of it::${text}`);
+/** The problems of form that must be fixed. For a guest there are none, and each is shown as a hint.
+ * @param {string[]} problems */
+export const formal = (problems) => {
+  if (!isGuest()) return problems;
+  problems.forEach(hint);
+  return [];
+};
 /** @param {string} text */
 export const lines = (text) => text.split("\n").filter(Boolean);
 
