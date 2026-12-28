@@ -12,6 +12,7 @@ const KINDS = [
   ["an npm token", /\bnpm_[A-Za-z0-9]{36}\b/],
   ["an API key", /\bsk[-_](?:live|test|ant|proj)[-_][\w-]{16,}/],
   ["a Cloudflare token", /\bcf(?:ut|at|k)_[A-Za-z0-9_-]{30,}/],
+  ["a Telegram bot token", /(?<!\d)\d{8,10}:[\w-]{35}(?![\w-])/],
   ["a saved password", /\b(?:api[_-]?key|token|secret|password)\b["']?\s*[:=]\s*["'][A-Za-z0-9+/_=-]{24,}["']/i],
 ];
 const FILES = /(?:^|\/)(?:\.dev\.vars|\.env(?:\.\w+)?|id_(?:rsa|ed25519)|[^/]+\.(?:pem|p12|pfx|key))$/;
