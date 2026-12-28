@@ -1,7 +1,7 @@
 // What a sender may do, in Cloudflare's own runtime on this machine (SEND-4 to SEND-6).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { address, bot, clean, connect, hook, kill, output, senders, start } from "./runtime.ts";
+import { address, bot, clean, connect, hook, kill, output, printed, senders, start } from "./runtime.ts";
 import { pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; text: string };
@@ -114,7 +114,7 @@ test("a secret is replaced without stopping the other sender, and a malformed li
   await kill();
   await start(vars, `steady ${replacement}\nsender-0 ${other} ${old}`);
   assert.deepEqual([await works(old), await works(replacement), await works(other)], [500, 500, 500]);
-  assert.match(output(), /"event":"senders","step":"refused","error":"SENDERS: line 2 isn't a name and a secret"/);
+  await printed(/"event":"senders","step":"refused","error":"SENDERS: line 2 isn't a name and a secret"/);
 });
 
 test("no log holds a secret or a text", () => {

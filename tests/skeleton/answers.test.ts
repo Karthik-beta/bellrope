@@ -2,7 +2,21 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { address, bot, clean, connect, hook, invite, kill, output, owner, recent, senders, start } from "./runtime.ts";
+import {
+  address,
+  bot,
+  clean,
+  connect,
+  hook,
+  invite,
+  kill,
+  output,
+  owner,
+  printed,
+  recent,
+  senders,
+  start,
+} from "./runtime.ts";
 import { type Message, pretendTelegram } from "./telegram.ts";
 
 type State = { status: string; round: number; history: { what: string; step: number }[] };
@@ -95,7 +109,7 @@ test("two people get the alert, a stranger can't answer, and every message shows
   const first = await message("disk", alex);
   assert.equal(first.text, `${text}\n\nAlert disk`);
   assert.deepEqual(labels(first), ["Acknowledge", "Resolve"]);
-  assert.match(output(), /"alert_id":"disk","event":"pager","step":"not connected","error":"step 0"/);
+  await printed(/"alert_id":"disk","event":"pager","step":"not connected","error":"step 0"/);
   // A stop before this is saved sends the message again, and then only the second one shows the answer.
   await until("the saved message", async () =>
     events(await call("GET", "disk")).includes("taken 1") ? true : undefined,
@@ -186,7 +200,7 @@ test("no answer from Telegram within ten seconds counts as a refusal", async () 
   // Also after a failure, so that the next test doesn't fail for it.
   await message("silent", sam).finally(() => telegram.silent.delete(alex));
   assert.deepEqual(events(await call("GET", "silent")).slice(0, 4), ["opened 0", "refused 0", "refused 1", "taken 2"]);
-  assert.match(output(), /"alert_id":"silent",.*"sendMessage got no answer"/);
+  await printed(/"alert_id":"silent",.*"sendMessage got no answer"/);
   await call("POST", "silent/resolve");
 });
 
