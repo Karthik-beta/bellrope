@@ -12,11 +12,14 @@ use std::fmt::Write;
 /// Goes up when a line means something else.
 const FORMAT: u32 = 1;
 
+/// A message: the chat, the round and step or neither for the last one, and when it left.
+type Contact = (i64, Option<(u64, u32)>, u64);
+
 /// One line: who was contacted and when, how each alert ended, and how many rows were written.
 fn of(seed: u64) -> String {
     let cloud = Cloud::apart(seed);
     cloud.quiet.set(seed.is_multiple_of(2));
-    let run = trouble_in(cloud, false);
+    let run = trouble_in(&cloud, false);
     let cloud = &run.cloud;
     let mut keys = run.keys();
     // Whether it breaks a rule is for the other tests. Here only what happens counts.
@@ -24,7 +27,7 @@ fn of(seed: u64) -> String {
     keys.extend(run.damaged.iter().cloned());
     let ends = look(cloud, &keys);
     let messages = cloud.messages.borrow();
-    let mut contacts: BTreeMap<&str, Vec<(i64, Option<(u64, u32)>, u64)>> = BTreeMap::new();
+    let mut contacts: BTreeMap<&str, Vec<Contact>> = BTreeMap::new();
     let mut pressed: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
     for (at_ms, event) in cloud.seen.borrow().iter() {
         match event {

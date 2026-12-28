@@ -249,10 +249,11 @@ fn mishap(run: &mut Run, count: u64) {
 
 /// Things go wrong for a while. All of it is decided here, by the seed.
 fn trouble(seed: u64, watch: bool) -> Run {
-    trouble_in(Cloud::new(seed), watch)
+    trouble_in(&Cloud::new(seed), watch)
 }
 
-fn trouble_in(cloud: Rc<Cloud>, watch: bool) -> Run {
+fn trouble_in(cloud: &Rc<Cloud>, watch: bool) -> Run {
+    let cloud = cloud.clone();
     cloud.timeline.replace(watch.then(Vec::new));
     connect(&cloud);
     let plan = plan(&cloud);
