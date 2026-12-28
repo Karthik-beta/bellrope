@@ -49,7 +49,7 @@ description = "Print what broke in the latest CI run of a pull request, as JSON:
 run = "node tools/report.mjs explain"
 
 [tasks.land]
-description = "For the maintainer: update, wait for CI and merge, one pull request at a time: mise run land -- PR..."
+description = "For the maintainer: update, wait for CI and merge, one pull request at a time: mise run land -- PR... With -- --batch [--dry-run] PR PR..., together"
 run = "node tools/land.mjs"
 
 [tasks."check:one"]
