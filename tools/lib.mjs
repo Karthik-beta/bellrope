@@ -68,6 +68,22 @@ export function part(args) {
 }
 
 /**
+ * Shares names between parts that take about as long, the slowest first.
+ * @param {string[]} names
+ * @param {(name: string) => number} seconds
+ * @param {number} parts
+ */
+export function spread(names, seconds, parts) {
+  const found = Array.from({ length: parts }, () => ({ total: 0, names: /** @type {string[]} */ ([]) }));
+  for (const name of names.toSorted((a, b) => seconds(b) - seconds(a))) {
+    const lightest = found.reduce((least, next) => (next.total < least.total ? next : least));
+    lightest.total += seconds(name);
+    lightest.names.push(name);
+  }
+  return found.map((share) => share.names);
+}
+
+/**
  * Prints each problem and exits with a failure if there is one.
  * @param {string[]} problems
  */
