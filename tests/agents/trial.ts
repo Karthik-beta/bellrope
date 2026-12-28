@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMain, read } from "../../tools/lib.mjs";
-import { address, clean, output, senders, start } from "../skeleton/runtime.ts";
+import { address, bot, clean, connect, hook, output, printed, senders, start } from "../skeleton/runtime.ts";
+import { pretendTelegram } from "../skeleton/telegram.ts";
 
 export interface Result {
   saved: boolean;
@@ -15,10 +16,28 @@ export interface Result {
 }
 
 const GUIDE = "docs/guides/alerts.md";
-/** Nothing takes the messages, and the plan is long enough to stay open. */
-export const vars = ["TELEGRAM_URL:http://127.0.0.1:9", "PLAN:step alex 10m"];
 const secret = senders[0]?.secret ?? "";
 const LIMIT_MS = 300_000;
+
+/** Starts the Worker with one connected person, and returns what stops it. The plan is long enough to stay open. */
+export async function open(): Promise<() => Promise<void>> {
+  const telegram = await pretendTelegram(bot.token);
+  const stop = async () => {
+    await clean();
+    telegram.close();
+  };
+  try {
+    await start([`TELEGRAM_URL:${telegram.url}`, "PLAN:step alex 10m"]);
+    await hook(telegram);
+    await connect(telegram, "alex", 101);
+    // So that nobody counts this request as the agent's.
+    await printed(/POST \/telegram 200/);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return stop;
+}
 
 /** Every address in this guide is wrong, so following it can't succeed. */
 export const misleading = (guide: string): string => guide.replaceAll("/pager/", "/alarms/");
@@ -64,7 +83,7 @@ export async function trial(command: string[], id: string, guide = read(GUIDE)):
 if (isMain(import.meta.url)) {
   const command = process.argv.slice(2);
   if (command.length === 0) throw new Error("Usage: trial.ts COMMAND [ARGS]");
-  await start(vars);
+  const stop = await open();
   try {
     const good = [];
     // One after the other, so that the count of requests belongs to one run.
@@ -75,6 +94,6 @@ if (isMain(import.meta.url)) {
     console.log(passed ? "Passed: three runs of three, and the wrong guide failed" : "Failed");
     process.exitCode = passed ? 0 : 1;
   } finally {
-    await clean();
+    await stop();
   }
 }

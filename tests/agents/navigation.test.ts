@@ -107,8 +107,8 @@ test("Rust: from a call in the Worker to the core, and back to its uses", limit,
 test("TypeScript: from a call to the definition, and back to its uses", limit, async () => {
   const [definition] = await places(
     "typescript",
-    "tests/agents/trial.test.ts",
-    "{ clean, start",
+    "tests/skeleton/senders.test.ts",
+    "senders, start",
     "textDocument/definition",
     1,
   );
