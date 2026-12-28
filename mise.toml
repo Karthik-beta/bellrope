@@ -110,6 +110,11 @@ run = "node tools/setup.mjs telegram"
 description = "Make a link that connects a person in the plan: mise run setup:invite -- FILE URL NAME"
 run = "node tools/setup.mjs invite"
 
+[tasks."setup:heartbeat"]
+description = "For a person: ask for the address to call each minute, or stop with --off: mise run setup:heartbeat -- FILE"
+raw = true
+run = "node tools/setup.mjs heartbeat"
+
 [tasks.deploy]
 description = "Check the plan, and deploy the Worker with it to Cloudflare"
 run = "node tools/worker.mjs deploy"

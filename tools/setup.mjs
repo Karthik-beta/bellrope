@@ -1,5 +1,6 @@
 // What an installation needs besides the deployment (KEEP-6). FILE holds the secrets, outside every repository.
-// Usage: setup.mjs secrets FILE [--replace-token] | sender FILE NAME | telegram FILE URL [--fixed-ip] | invite FILE URL NAME
+// Usage: setup.mjs secrets FILE [--replace-token] | sender FILE NAME | telegram FILE URL [--fixed-ip]
+//        | invite FILE URL NAME | heartbeat FILE [--off]
 // A secret is never printed, and no message repeats Telegram's address, because the bot's token is part of it.
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -93,6 +94,14 @@ export function addSender(file, name) {
   save(file, { ...secrets, SENDERS: [...list, `${name} ${newSecret()}`].join("\n") });
   const count = list.filter((line) => line.trim().split(/\s+/)[0] === name).length + 1;
   return count === 1 ? `Added ${name}` : `${name} now has ${count} secrets, and each works until its line is removed`;
+}
+
+/** Sets the address that is called each minute (KEEP-7), or "off". A deployment keeps a secret that the file leaves out.
+ * @param {string} file @param {string} address */
+export function setHeartbeat(file, address) {
+  if (address !== "off" && !(URL.canParse(address) && new URL(address).protocol === "https:"))
+    throw new Error("The heartbeat's address must start with https://");
+  save(file, { ...load(file), HEARTBEAT_URL: address });
 }
 
 /** Asks on the terminal, and shows nothing of the answer.
@@ -207,6 +216,12 @@ export async function inviteLink(file, given, name, api = TELEGRAM) {
   return `https://t.me/${bot}?start=${text}`;
 }
 
+/** @param {string} what @returns {Promise<string>} */
+async function fromPerson(what) {
+  if (!process.stdin.isTTY) throw new Error(`A person has to run this in a terminal, because it asks for ${what}`);
+  return ask(`Paste ${what} and press Enter. It stays hidden: `, process.stdin, process.stdout);
+}
+
 /** @param {string} file @param {boolean} replace */
 async function secretsCommand(file, replace) {
   // First, so that nobody types a token for nothing.
@@ -214,9 +229,7 @@ async function secretsCommand(file, replace) {
   if (there && !replace)
     throw new Error(`${file} already exists, and nothing was changed. --replace-token replaces only the bot's token`);
   if (!there && replace) throw new Error(`${file} doesn't exist`);
-  if (!process.stdin.isTTY)
-    throw new Error("A person has to run this in a terminal, because it asks for the bot's token");
-  const token = await ask("Paste the bot's token and press Enter. It stays hidden: ", process.stdin, process.stdout);
+  const token = await fromPerson("the bot's token");
   if (replace) replaceToken(file, token);
   else createSecrets(file, token);
   console.log(replace ? `Replaced the token in ${file}` : `Saved ${file}. Its first sender is called agent`);
@@ -225,7 +238,11 @@ async function secretsCommand(file, replace) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { "replace-token": { type: "boolean", default: false }, "fixed-ip": { type: "boolean", default: false } },
+    options: {
+      "replace-token": { type: "boolean", default: false },
+      "fixed-ip": { type: "boolean", default: false },
+      off: { type: "boolean", default: false },
+    },
   });
   const [command, file = "", one = "", two = ""] = positionals;
   const shape = `${command} ${positionals.length - 1}`;
@@ -239,8 +256,13 @@ async function main() {
     report(problems);
   } else if (shape === "invite 3") {
     console.log(`${await inviteLink(file, one, two)}\nIt works once, for 15 minutes. Give it only to ${two}`);
+  } else if (shape === "heartbeat 1") {
+    setHeartbeat(file, values.off ? "off" : await fromPerson("the heartbeat's address"));
+    console.log(`The heartbeat is ${values.off ? "off" : "set"} in ${file}. Deploy with this file to use it`);
   } else {
-    throw new Error("Usage: secrets FILE | sender FILE NAME | telegram FILE URL | invite FILE URL NAME");
+    throw new Error(
+      "Usage: secrets FILE | sender FILE NAME | telegram FILE URL | invite FILE URL NAME | heartbeat FILE",
+    );
   }
 }
 

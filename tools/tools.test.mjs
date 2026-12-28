@@ -41,7 +41,7 @@ import { budgetProblems, shortcuts } from "./proofs.mjs";
 import { billOfMaterials } from "./release.mjs";
 import { failuresIn, failuresOf, overlapsWith, placeIn, relevant, summary, whyNoReport } from "./report.mjs";
 import { secretsIn } from "./secrets.mjs";
-import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken } from "./setup.mjs";
+import { addSender, ask, connectTelegram, createSecrets, inviteLink, replaceToken, setHeartbeat } from "./setup.mjs";
 import { bannedLicences, releases, tooNew } from "./supply.mjs";
 import { looseImages, loosePackages, looseVersions, strayLocks, unexplained } from "./rules.mjs";
 
@@ -1108,6 +1108,19 @@ test("a sender is added without changing the others or showing a secret", () =>
       assert.throws(() => addSender(file, wrong), /1 to 64 letters, digits or hyphens/);
     writeFileSync(file, "hidden");
     assert.throws(() => addSender(file, "disk"), { message: `${file} isn't JSON` });
+  }));
+
+test("a heartbeat needs an https address, changes nothing else, and can be turned off", () =>
+  withSecrets((file) => {
+    createSecrets(file, TOKEN);
+    const before = saved(file);
+    for (const wrong of ["", "hidden", "http://hidden.example.invalid/1", "javascript:hidden"])
+      assert.throws(() => setHeartbeat(file, wrong), { message: "The heartbeat's address must start with https://" });
+    assert.deepEqual(saved(file), before);
+    for (const right of ["https://made-up.example.invalid/1", "off"]) {
+      setHeartbeat(file, right);
+      assert.deepEqual(saved(file), { ...before, HEARTBEAT_URL: right });
+    }
   }));
 
 test("a token that a person types is never shown, and only a terminal can give it", async () => {

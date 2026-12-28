@@ -668,7 +668,7 @@ Cloudflare’s free plan, read on 27 December 2026 ([Workers](https://developers
 | 10 ms of CPU time for each request and each scheduled run | Met in milestone 13: 5.3 ms for 99 of 100. The check each minute handles a fixed number of alerts in one run |
 | 100,000 rows written a day. Setting an alarm and deleting a row count too | A step writes about eight rows, so an alert that goes through nine steps writes about 75. That allows roughly 1,300 such alerts a day by estimate. Milestone 13 measured 33 rows for each alert with three steps, about a quarter less than estimated |
 | When the rows run out, objects can’t start until midnight UTC | One sender must not be able to cause this (SEND-6). It would stop every alert |
-| 100,000 requests a day, for Workers and for objects | The check each minute uses 1,440 of them |
+| 100,000 requests a day, for Workers and for objects | The check each minute uses 1,440 of them. With a heartbeat, it also writes 1,440 rows (KEEP-7) |
 | 50 requests to other services in one run | One plan has at most 40 people, and PLAN-1 checks it |
 | 5 scheduled triggers for each account | Bellrope uses one |
 
@@ -694,7 +694,7 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 
 | Risk | Response |
 | --- | --- |
-| An alert is lost, and nobody notices | Two independent mechanisms, crash tests after every change, and the check each minute reports what it had to wake |
+| An alert is lost, and nobody notices | Two independent mechanisms, crash tests after every change, and the check each minute reports what it had to wake. An optional heartbeat shows when the check itself stops (KEEP-7) |
 | The free plan is too small for real use | Measured in milestone 13: it is enough for about 3,000 short alerts a day. If that is too few, fewer writes for each step, or the paid plan |
 | Telegram fails or limits the bot | The decision above. A second channel is a later phase |
 | The tests agree with the code, and both are wrong | The model is written apart from the code, and real alerts are sent on a phone |
@@ -753,3 +753,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.26 | 28 December 2026 | A refused message is tried again while the plan waits (ENG-6, TEL-4), and the sender limit is lower for plans of more than 8 steps (SEND-6). Found in the review of Phase 1 | Decisions delegated by Karthik |
 | 0.27 | 28 December 2026 | If the whole pager stops, the sender has to notice: it checks until someone answers (FAIL-3, FAIL-5, FAIL-9, FAIL-10) | Decided by Karthik |
 | 0.28 | 28 December 2026 | Contributing made easier for people outside the project: the form of issues, commits and pull request texts is only a hint for them. The sign-off, the tests and the proofs still count (REP-4, CHT-1, COM-8) | Requested by Karthik |
+| 0.29 | 28 December 2026 | An optional heartbeat added, off by default, so that a service outside Bellrope can notice when it stops (KEEP-7). The sender still checks until someone answers, as decided in 0.27 | Decided by Karthik |
