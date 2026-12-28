@@ -2,7 +2,7 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 14 are done. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has eleven milestones, 8 to 18. Milestones 8 to 14 are done. Milestone 18 has started, and comes before the exit check in 17. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
 
 **What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
