@@ -113,8 +113,20 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
 
     /// Before the answer, so that nothing is accepted that only one mechanism knows (KEEP-2).
     async fn reported(&self) -> Result<Reply, Failure> {
-        report(self).await?; // others
-        self.describe().await // storage
+        loop {
+            let told = self.round().await?; // storage
+            report(self).await?; // others
+
+            // Another request can have started a new round meanwhile, and its own call to the list can have failed.
+            // storage
+            if self.round().await? == told {
+                return self.describe().await; // storage
+            }
+        }
+    }
+
+    async fn round(&self) -> Result<Option<u64>, Failure> {
+        Ok(self.load().await?.map(|(alert, _)| alert.place.round)) // storage
     }
 
     /// The alarm went off.

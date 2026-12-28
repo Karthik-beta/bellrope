@@ -1,0 +1,6 @@
+# Found by seed 6322. Two requests at once: one was told that the round of the other is open, but the list never knew it.
+# key-0: nothing happened for 211 s, and it is still open
+key-0: 0 1
+key-0, request 0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 77724 0 0 0 1 0 0 0 0 0 0 0 0 0 1
+key-0, request 1: 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 72428
+the start: 1 0 1 0 0 1 0 1 0 0 1
