@@ -66,15 +66,19 @@ function secret(file, name, pattern) {
 
 /** @param {string} file @param {string} token */
 export function createSecrets(file, token) {
-  const path = outside(file);
-  if (existsSync(path)) throw new Error(`${file} already exists, and nothing was changed`);
   const secrets = {
     SENDERS: `agent ${newSecret()}`,
     OWNER_SECRET: newSecret(),
     TELEGRAM_TOKEN: checked(token),
     TELEGRAM_SECRET: newSecret(),
   };
-  writeFileSync(path, JSON.stringify(secrets, null, 2), { mode: 0o600, flag: "wx" });
+  try {
+    writeFileSync(outside(file), JSON.stringify(secrets, null, 2), { mode: 0o600, flag: "wx" });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST")
+      throw new Error(`${file} already exists, and nothing was changed`, { cause: error });
+    throw error;
+  }
 }
 
 /** @param {string} file @param {string} token */
