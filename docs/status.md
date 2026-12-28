@@ -2,7 +2,7 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 14 are done. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has ten milestones, 8 to 17. Milestones 8 to 14 are done. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
 
 **What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5).
 
@@ -16,6 +16,23 @@
 | An empty Cloudflare account | Milestone 16 tests the install guide in it (KEEP-6) |
 | Registering for the badge (BDG-1) and with Codecov (BDG-4) | The maintainer signs up personally. The answers are in [best-practices.md](best-practices.md) |
 | Where Kiri keeps its storage (TOOL-3) | It lies on the C: drive now |
+
+## What the review of Phase 1 found
+
+On 28 December 2026, every requirement and promise was compared with its test, proof or measurement. These problems were found and fixed the same day:
+
+| Problem | Fixed in |
+| --- | --- |
+| A button that woke an alert after a few quiet minutes broke it | [#72](https://github.com/Karthik-beta/bellrope/pull/72). On the deployed pager, a test alert was then acknowledged on a phone, left alone for almost nine minutes, and resolved |
+| One short failure at Telegram could use up a plan's last contact, a late message left no time to answer, and an old last message could be sent about an open alert | [#73](https://github.com/Karthik-beta/bellrope/pull/73) |
+| An alert was accepted although nobody in its plan was connected, and a key that is reused all day got more expensive to read | [#74](https://github.com/Karthik-beta/bellrope/pull/74) |
+
+Still open:
+
+- **Questions about failures:** FAIL-3, FAIL-5, FAIL-9 and FAIL-10 in [the list of failures](failures.md).
+- **Partly shown:** ENG-9 is tested with one damaged alert among a hundred, but the simulation runs one alert at a time. ENG-11 has saved examples only of the alert itself, not of the people, texts and answers saved beside it. PLAN-3 and PLAN-4 haven't run in Cloudflare's runtime with a plan that repeats or an alert that comes back.
+- **Small and known:** if the sender resolves an alert while Telegram is still answering, that message is missing from the history. If more than six people in a row get no answer from Telegram, two runs can overlap and send a message twice.
+- **People:** there is no command that removes a person, or that says who is connected.
 
 ## Accepted exceptions
 
