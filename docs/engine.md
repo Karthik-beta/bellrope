@@ -62,7 +62,7 @@ Cloudflare's free plan allows 50 requests in one run. A run sends or changes at 
 | ENG-5 | A person may be contacted twice for the same step, but never zero times without a record | Model, and crash tests |
 | ENG-6 | If a channel refuses a message, the engine goes to the next step at once. Before the plan repeats or ends, it first waits as long as that step would have waited for an answer, and tries the refused message again during that time | Model, proof and tests |
 | ENG-7 | An alert with the same key joins the open one, and doesn't start a second round of contact | Proof |
-| ENG-8 | Every attempt, answer and failure is saved with its time, and can be read later | Proof and tests |
+| ENG-8 | Every answer, the first refusal of each message and the time it was taken are saved, and the latest 400 lines can be read later. More tries of a refused message, and the tries of the last message, are not saved | The model of overlapping events, and tests |
 | ENG-9 | One broken alert, person or stored record never delays another alert (F-16) | Simulation |
 | ENG-10 | A second mechanism finds overdue alerts if a timer never fires (F-10) | Simulation, and a test on Cloudflare |
 | ENG-11 | A new version reads everything the previous one saved, and going back is safe | Tests with saved data from each version |

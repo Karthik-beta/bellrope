@@ -1049,6 +1049,32 @@ fn a_damaged_list_of_people_refuses_alerts_until_the_owner_starts_a_new_one() {
     }
 }
 
+/// Trying a damaged alert again changes nothing, and each try stores a row. So it must not use up the free plan, and
+/// still go on soon after a version that can read it (FAIL-8).
+#[test]
+fn a_damaged_alert_stores_little_and_goes_on_once_it_can_be_read() {
+    let cloud = Cloud::new(1);
+    connect(&cloud);
+    cloud.plan.replace("step alex 10m\nstep sam 10m\n".into());
+    cloud.checks.set(true);
+    Cloud::check(&cloud);
+    ask(&cloud, "website", "key-0", Some("The disk is full".into()));
+    cloud.run_until(cloud.now_ms.get() + MINUTE);
+    let object = cloud.object("key-0");
+    let good = object.storage.borrow_mut().insert("alert".into(), Value::Unreadable);
+    let before = cloud.rows.get();
+    cloud.run_until(cloud.now_ms.get() + 24 * 60 * MINUTE);
+    // The check each minute stores two: when it ran, and that this alert goes to the back of the list.
+    let rows = cloud.rows.get() - before;
+    assert!(rows < 2 * 24 * 60 + 100, "{rows} rows in a day");
+    assert_eq!(cloud.messages.borrow().len(), 1);
+    object.storage.borrow_mut().insert("alert".into(), good.unwrap());
+    cloud.run_until(cloud.now_ms.get() + 3 * MINUTE);
+    let chats: Vec<_> = cloud.messages.borrow().iter().map(|message| message.chat).collect();
+    cloud.close();
+    assert_eq!(chats, [101, 102]);
+}
+
 /// Shows what happens with one seed, from `BELLROPE_SEED`.
 #[test]
 fn one_seed_gives_one_result() {

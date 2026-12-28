@@ -23,8 +23,20 @@ const MOST_LINES: usize = if cfg!(feature = "test-faults") { 20 } else { 400 };
 /// What a message says when its own text is no longer stored.
 const EARLIER: &str = "This was an earlier alert.";
 
+/// How long the alarm of a damaged alert waits. Trying again can't repair it, and each try costs a stored row. The check
+/// each minute still wakes it while it is open, so it goes on soon after a version that can read it (FAIL-8).
+const DAMAGED_MS: u64 = 60 * 60_000;
+
 /// An answer to a request: the HTTP status and the body.
 pub type Reply = (u16, String);
+
+/// The saved alert, unless it is damaged.
+fn read_alert(value: &Value) -> Option<Saved> {
+    match value {
+        Value::Numbers(numbers) => Saved::read(numbers),
+        _ => None,
+    }
+}
 
 /// One alert, while it handles one event.
 pub struct OneAlert<'a, S, O> {
@@ -141,7 +153,11 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             Ok(next) => next,
             Err(error) => {
                 self.others.log("alarm failed", &error.to_string());
-                Some(retry_at(self).await) // storage
+                // storage
+                Some(match self.storage.get("alert").await {
+                    Ok(Some(alert)) if read_alert(&alert).is_none() => self.now_ms().saturating_add(DAMAGED_MS),
+                    _ => retry_at(self).await, // storage
+                })
             }
         };
         if let Some(due_ms) = next {
@@ -185,12 +201,10 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
 
     async fn saved(&self) -> Result<Option<Saved>, Failure> {
         // storage
-        let saved = match self.storage.get("alert").await? {
-            None => return Ok(None),
-            Some(Value::Numbers(numbers)) => Saved::read(&numbers),
-            Some(_) => None,
+        let Some(alert) = self.storage.get("alert").await? else {
+            return Ok(None);
         };
-        saved.map_or_else(|| failed("the saved alert is unreadable"), |saved| Ok(Some(saved)))
+        read_alert(&alert).map_or_else(|| failed("the saved alert is unreadable"), |saved| Ok(Some(saved)))
     }
 
     /// Why no one can get the alert that this request would start. If the list of people only gave no answer, the alert
