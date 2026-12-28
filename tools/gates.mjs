@@ -92,7 +92,14 @@ function reject(example, start) {
     inCopy("add", "--all");
   }
   if (message) inCopy("commit", "--quiet", "--allow-empty", "--message", message);
-  const env = { ...process.env, CHECK_BASE: start, CARGO_TARGET_DIR: join(root, "target", "gates", "cargo"), ...extra };
+  const env = {
+    ...process.env,
+    CHECK_BASE: start,
+    // The examples test the strict rules, also in a run where form is only a hint.
+    GUEST: "",
+    CARGO_TARGET_DIR: join(root, "target", "gates", "cargo"),
+    ...extra,
+  };
   const run = spawnSync(process.execPath, ["tools/check.mjs", "only", check], { cwd: copy, env, encoding: "utf8" });
   const output = run.stdout + run.stderr;
   inCopy("reset", "--quiet", "--hard", start);
