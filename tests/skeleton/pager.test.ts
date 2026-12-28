@@ -192,6 +192,24 @@ test("an alert that starts again stays on the list, although the end of its last
   await call("POST", "lost-slow-1/resolve");
 });
 
+test("nothing goes out about an alert that moved on while the run waited for the list of people", async () => {
+  // For these keys, a run gets the list three seconds late.
+  const held = /"alert_id":"slow-people-1","event":"pager","step":"held back"/;
+  await call("POST", "slow-people-1");
+  for (let tries = 0; tries < 40 && !held.test(output()); tries += 1) await sleep(100);
+  const [status] = await call("POST", "slow-people-1/resolve");
+  assert.equal(status, 200);
+  await call("POST", "slow-people-2");
+  await until("slow-people-2", ended);
+  // The last message is due, and the same key starts again before it goes out.
+  const [, again] = await call("POST", "slow-people-2");
+  assert.equal(again.status, "open");
+  await sleep(4000);
+  assert.deepEqual(chats("slow-people-1"), [], "nobody is contacted after the answer");
+  assert.deepEqual(sent("slow-people-2").filter(isLast), [], "nobody hears that nobody answered");
+  await call("POST", "slow-people-2/resolve");
+});
+
 test("a heartbeat goes out only when it is set, and only after a check that could use storage", async () => {
   const beats: string[] = [];
   let status = 200;

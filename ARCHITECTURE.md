@@ -6,7 +6,7 @@ The core decides and the adapter acts. Dependencies point towards the core, so t
 | --- | --- |
 | `crates/core/` | Pure Rust with proofs, and no input or output |
 | `crates/cloudflare/` | The only crate that touches Cloudflare. Its `pager` module holds the steps, and also runs in memory |
-| `spec/` | A Quint model of the protocol |
+| `spec/` | Quint models: the protocol, and several events at once |
 | `tests/agents/` | Tests whether an agent can send an alert with nothing but its guide |
 | `tests/gates/` | Deliberately broken examples that every check must reject |
 | `tests/skeleton/` | Made-up alerts from end to end, in Cloudflare's local runtime with a pretend Telegram. The demo is here too |

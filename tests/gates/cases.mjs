@@ -302,6 +302,14 @@ export const CASES = [
     expect: /ARC-4/,
   },
   {
+    rule: "SIM-2 waiting point without a mark",
+    check: "architecture",
+    file: "crates/cloudflare/src/pager.rs",
+    find: "told(host, place, true).await?; // others",
+    put: "told(host, place, true).await?;",
+    expect: /pager\.rs:\d+: mark what waits for told with \/\/ others/,
+  },
+  {
     rule: "RS-2 crate without the shared lints",
     check: "architecture",
     file: "crates/core/Cargo.toml",
@@ -446,6 +454,16 @@ export const CASES = [
     find: "place == here(alert)) change(advanced(alert), Set(place), sending, after",
     put: "place._1 == alert.round) change(advanced(alert), Set(place), sending, after",
     expect: /Broken property: \w+ \(spec\/engine\.qnt:\d+\)/,
+    env: { BELLROPE_MODEL: "engine" },
+  },
+  {
+    rule: "SIM-2 a message after an answer that came while the run waited",
+    check: "model",
+    file: "spec/overlap.qnt",
+    find: "else if (current(world.saved, task.place) or",
+    put: "else if (true or",
+    expect: /Broken property: quietAfterAnswer \(spec\/overlap\.qnt:\d+\)/,
+    env: { BELLROPE_MODEL: "overlap" },
   },
   {
     rule: "SKL-1 open endpoint",
