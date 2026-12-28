@@ -1,0 +1,8 @@
+# Found by seed 7000000449, before an unreadable entry of the list was kept. An old call took the open alert off the list.
+# key-0: nothing happened for 211 s, and it is still open
+key-0: 160587 1
+key-0, request 0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+key-0, request 1: 0 0 0 0 0 0 0 0 0 0 1 67743
+minute 4: 0 4
+the check: 0 15 0 0 0 0 0 0 0 0 0 9 0 13 25 0 0 0 0 9 6 0 1 0 34 15
+the start: 0 1 0 0 1 0 0 1 0 1 0 0 0 0 0 0 0 8
