@@ -4,9 +4,12 @@
 
 use crate::engine_object::post_text;
 use crate::log;
+use crate::outside::Failure;
 use crate::plan_file::good_name;
 use crate::senders::is_owner;
-use crate::telegram::{answer_people, connected, from_telegram, read_update, reply, Button, Call, Outcome, Update};
+use crate::telegram::{
+    answer_people, connected, from_telegram, read_chats, read_update, reply, Button, Call, Outcome, Update,
+};
 use std::collections::BTreeMap;
 use worker::js_sys::{global, Function, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
@@ -132,10 +135,10 @@ pub async fn from_owner(mut request: Request, env: &Env) -> Result<Response> {
 }
 
 /// The chat numbers of the people with these names. Whoever hasn't connected is missing.
-pub async fn chats(env: &Env, names: &[String]) -> Result<BTreeMap<String, i64>> {
-    let mut answer = ask(env, "/chats", &serde_json::to_string(names)?).await?;
-    let unreadable = |_| Error::RustError("the list of people can't be read".into());
-    serde_json::from_str(&answer.text().await?).map_err(unreadable)
+pub async fn chats(env: &Env, names: &[String]) -> std::result::Result<BTreeMap<String, i64>, Failure> {
+    let names = serde_json::to_string(names).map_err(Error::from)?;
+    let mut answer = ask(env, "/chats", &names).await?;
+    read_chats(answer.status_code(), &answer.text().await?)
 }
 
 async fn ask(env: &Env, path: &str, body: &str) -> Result<Response> {

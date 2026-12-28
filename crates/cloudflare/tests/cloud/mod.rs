@@ -6,7 +6,7 @@
 
 use bellrope_cloudflare::alert::{OneAlert, Reply};
 use bellrope_cloudflare::outside::{stored_text, Failure, Listing, Others, Storage, Value};
-use bellrope_cloudflare::telegram::{answer_people, reply, Button, Call, Outcome};
+use bellrope_cloudflare::telegram::{answer_people, read_chats, reply, Button, Call, Outcome};
 use bellrope_cloudflare::{list, plan_file, senders};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -826,7 +826,8 @@ impl Others for Part {
         if found.is_err() {
             self.object.blind.set(self.object.blind.get() + 1);
         }
-        Ok(serde_json::from_str(&found?.1).unwrap())
+        let (status, body) = found?;
+        read_chats(status, &body)
     }
 
     async fn tell(&self, mut call: Call) -> Option<String> {

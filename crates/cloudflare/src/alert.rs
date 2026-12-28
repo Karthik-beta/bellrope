@@ -11,7 +11,7 @@ use crate::saved::{
     message_key, message_prefix, read_message, read_timer_key, status_name, timer_key, version, write_message, Line,
     Saved,
 };
-use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
+use crate::telegram::{self, read_update, taken, Button, Outcome, Update, DAMAGED};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
 use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,9 +84,9 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             }
         };
         // others
-        if self.reaches_nobody().await? {
-            self.others.log("nobody is connected", "");
-            return Ok((500, "nobody in the plan is connected, so nothing was accepted".into()));
+        if let Some(why) = self.reaches_nobody().await? {
+            self.others.log("not accepted", why);
+            return Ok((500, format!("{why}, so nothing was accepted")));
         }
         let now_ms = self.now_ms();
         handle(self, plan.as_ref(), Event::Received { now_ms }).await?; // others
@@ -180,17 +180,21 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         saved.map_or_else(|| failed("the saved alert is unreadable"), |saved| Ok(Some(saved)))
     }
 
-    /// Whether this request would start an alert that no one can get. If the list of people can't be read, the alert is
-    /// accepted, because it is read again for each message.
-    async fn reaches_nobody(&self) -> Result<bool, Failure> {
+    /// Why no one can get the alert that this request would start. If the list of people only gave no answer, the alert
+    /// is accepted, because the list is asked again for each message. A damaged one stays damaged (FAIL-12).
+    async fn reaches_nobody(&self) -> Result<Option<&'static str>, Failure> {
         let Some((_, names)) = &self.opening else {
-            return Ok(false);
+            return Ok(None);
         };
         // storage
         if matches!(self.load().await?, Some((alert, _)) if alert.status == Status::Open) {
-            return Ok(false);
+            return Ok(None);
         }
-        Ok(self.chats(names).await.is_ok_and(BTreeMap::is_empty)) // others
+        // others
+        Ok(match self.chats(names).await {
+            Ok(chats) => chats.is_empty().then_some("nobody in the plan is connected"),
+            Err(Failure(why)) => (why == DAMAGED).then_some(DAMAGED),
+        })
     }
 
     /// What a sender reads about the alert.

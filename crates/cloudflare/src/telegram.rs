@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-use crate::outside::{json, stored, Failure, Storage, Value as Stored};
-use crate::saved::status_name;
+use crate::outside::{json, Failure, Storage, Value as Stored};
+use crate::saved::{read_json, status_name};
 use crate::senders::{same_secret, SECRET_LENGTH};
 
 /// Telegram takes 4096 characters. Counted as UTF-16, which is never less than any other way to count them.
@@ -422,19 +422,35 @@ pub fn connect(waiting: &mut Vec<Invite>, text: &str, now_ms: u64) -> Option<Str
     Some(waiting.swap_remove(found).person)
 }
 
+/// Why nobody can be contacted while the stored list of people can't be understood (FAIL-12).
+pub const DAMAGED: &str = "the list of people is damaged";
+
 /// Answers a request to the list of people, whose storage this is. Returns the HTTP status and the body. `random` must
 /// come from a secure source for `/invite`, and isn't used for the others.
 ///
+/// If the list is damaged, everything is refused with 500, except that `/invite` starts a new list. A damaged text is
+/// kept beside it, because it can be the only record of who was connected.
+///
 /// # Errors
 ///
-/// If the list can't be read or saved.
+/// If the storage fails.
 pub async fn answer_people(
     storage: &impl Storage,
     path: &str,
     body: &str,
     random: [u8; 16],
 ) -> Result<(u16, String), Failure> {
-    let mut book: Book = stored(storage, "people").await?.unwrap_or_default();
+    let saved = storage.get("people").await?;
+    let read = match &saved {
+        None => Some(Book::default()),
+        Some(Stored::Text(text)) => read_json("people", text).ok(),
+        Some(_) => None,
+    };
+    let damaged = read.is_none();
+    if damaged && path != "/invite" {
+        return Ok((500, format!("{DAMAGED}. Connecting a person again starts a new list")));
+    }
+    let mut book = read.unwrap_or_default();
     let now_ms = storage.now_ms();
     let answer = match path {
         "/chats" => {
@@ -463,8 +479,22 @@ pub async fn answer_people(
         }
         _ => return Ok((404, "not found".into())),
     };
-    storage
-        .put(vec![("people".to_owned(), Stored::Text(json(&book)?))])
-        .await?;
+    let mut changes = vec![("people".to_owned(), Stored::Text(json(&book)?))];
+    if let Some(text @ Stored::Text(_)) = saved.filter(|_| damaged) {
+        changes.push(("people-damaged".to_owned(), text));
+    }
+    storage.put(changes).await?;
     Ok((200, answer))
+}
+
+/// Reads what `/chats` answered.
+///
+/// # Errors
+///
+/// `DAMAGED` if the list is, or another reason if the answer can't be read.
+pub fn read_chats(status: u16, body: &str) -> Result<BTreeMap<String, i64>, Failure> {
+    if status == 500 {
+        return Err(Failure(DAMAGED.into()));
+    }
+    serde_json::from_str(body).map_err(|_| Failure("the list of people can't be read".into()))
 }

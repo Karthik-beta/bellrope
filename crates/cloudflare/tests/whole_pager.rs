@@ -823,6 +823,48 @@ fn the_owner_lists_and_removes_people() {
     assert_eq!(ask("/connect", &text).0, 404);
 }
 
+/// Nobody can be contacted while the list of people is damaged, so senders must hear that (FAIL-12). The owner starts a
+/// new list with the first code.
+#[test]
+fn a_damaged_list_of_people_refuses_alerts_until_the_owner_starts_a_new_one() {
+    for damage in [Value::Text("{broken".into()), Value::Unreadable] {
+        let cloud = Cloud::new(1);
+        connect(&cloud);
+        cloud.plan.replace("step alex 10m\n".into());
+        let list = cloud.object("the people");
+        assert!(!list.storage.borrow().contains_key("people-damaged"));
+        list.storage.borrow_mut().insert("people".into(), damage.clone());
+        let send = |key: &str| {
+            ask(&cloud, "website", key, Some("The disk is full".into()));
+            cloud.run_until(cloud.now_ms.get() + 5_000);
+            let seen = cloud.seen.borrow();
+            let told = seen.iter().rev().find_map(|(_, seen)| match seen {
+                Seen::State { accepted, status, .. } => Some((*accepted, status.clone())),
+                _ => None,
+            });
+            told.unwrap()
+        };
+        assert_eq!(send("key-0"), (false, "500".into()));
+        for path in ["/people", "/remove", "/connect"] {
+            let (status, why) = cloud.people(path, "alex".into(), [9; 16]);
+            assert_eq!(status, 500);
+            assert!(why.contains("damaged"), "{why}");
+        }
+        assert_eq!(
+            list.storage.borrow().get("people"),
+            Some(&damage),
+            "only a code starts a new list"
+        );
+
+        connect(&cloud);
+        let aside = matches!(damage, Value::Text(_)).then_some(&damage);
+        assert_eq!(list.storage.borrow().get("people-damaged"), aside);
+        assert_eq!(send("key-0"), (true, "open".into()));
+        assert_eq!(cloud.messages.borrow().len(), 1);
+        cloud.close();
+    }
+}
+
 /// Shows what happens with one seed, from `BELLROPE_SEED`.
 #[test]
 fn one_seed_gives_one_result() {
