@@ -2,7 +2,7 @@
 
 **Now:** the maintainer closed Phase 0 on 27 December 2026, and accepted the exceptions below. The review's findings are in [the plan](prd.md#review-table).
 
-**Plan:** [Phase 1](prd.md#phase-1-plan) has eleven milestones, 8 to 18. Milestones 8 to 14 are done. Milestone 18 has started, and comes before the exit check in 17. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
+**Plan:** [Phase 1](prd.md#phase-1-plan) has eleven milestones, 8 to 18. Milestones 8 to 14 are done. Milestone 18 is built, and comes before the exit check in 17. Its nightly jobs, which try new seeds for an hour and plant 21 bugs, run for the first time after it is merged. Milestone 15 is built, and one person has answered alerts on a phone. A second person hasn't tried it yet. A first review of the evidence for Phase 1 is done, and [what it found](#what-the-review-of-phase-1-found) is below.
 
 **What works:** a sender with its own secret starts [an alert](engine.md) with a text. The people in [the plan](guides/plan.md) are contacted one after another through Telegram, and answer with a button. If nobody answers, everyone gets a last message. A check each minute wakes alerts that are late, and an alert is deleted 30 days after it ended. The owner can list who is connected and remove a person (TEL-7). All of this is deployed for tests. There, [1,000 made-up alerts](engine.md#what-1000-alerts-cost) ended as they should, within the free plan's limits (KEEP-5). [#103](https://github.com/Karthik-beta/bellrope/pull/103), [#105](https://github.com/Karthik-beta/bellrope/pull/105) and [#106](https://github.com/Karthik-beta/bellrope/pull/106) were deployed on 28 December 2026, and after each a test alert was opened, taken by Telegram and resolved.
 
@@ -34,6 +34,7 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 | While storage refused every change, a message that Telegram had taken could go out again at every try, and a sender could get an error without a reason | [#105](https://github.com/Karthik-beta/bellrope/pull/105) |
 | An earlier message could take over the text of a new alert with the same key | [#106](https://github.com/Karthik-beta/bellrope/pull/106) |
 | With a damaged list of people, alerts were accepted although nobody could be contacted, and the owner couldn't repair it | [#109](https://github.com/Karthik-beta/bellrope/pull/109) |
+| People who are only in a new plan got no message if an alert started again during a run, an open alert could leave the list of open alerts when its entry was damaged, and an alert could be accepted before the list knew its round | [#110](https://github.com/Karthik-beta/bellrope/pull/110) |
 
 Still open:
 
