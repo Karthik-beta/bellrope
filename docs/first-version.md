@@ -1,6 +1,6 @@
 # The first version
 
-**Status:** Approved by the maintainer on 27 December 2026, with every recommended choice.
+**Status:** Approved by the maintainer on 27 December 2026, with every recommended choice. TEL-7, KEEP-7 to KEEP-9 and SIM-1 to SIM-7 were approved on 28 December 2026.
 
 One person installs Bellrope in their own Cloudflare account, connects a Telegram bot, and writes one plan. An agent sends an alert, and Telegram messages go out until someone presses a button. The promises are in [engine.md](engine.md), and this page says what has to be built to keep them.
 
@@ -35,6 +35,7 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | TEL-4 | A refusal moves to the next step at once, but the plan waits before it repeats or ends, and tries the refused message again during that wait (ENG-6). No answer from Telegram within ten seconds counts as a refusal | A pretend Telegram that refuses, and one that never answers |
 | TEL-5 | After someone answers, the earlier messages show who did | A real alert with two people |
 | TEL-6 | A person connects by sending the bot a code, and gets a test message. Nobody can be in a plan before that | A test, and one real connection |
+| TEL-7 | The owner can remove a person, and list who is connected. Only names are shown, never chat numbers. A removed person counts as one who can't be reached, so the next one is contacted at once, and their old buttons change nothing | Tests, also with an open alert that has the removed person in its plan |
 
 ## Keeping the promises
 
@@ -47,6 +48,22 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | KEEP-5 | Each request stays under the free plan's 10 ms of CPU time, for 99 of 100 | 1,000 made-up alerts on Cloudflare |
 | KEEP-6 | An agent can install it from the documents alone, in 15 minutes | A fresh session with an empty account |
 | KEEP-7 | An optional heartbeat, off by default: after each check that could read and write its storage, Bellrope calls one address. A service outside Bellrope then notices when the calls stop. A slow or failing service never delays an alert | A test in the local runtime with a pretend service, and one that can't use its storage |
+| KEEP-8 | When storage is full or the free plan's daily limit runs out, a new alert is refused with a reason, and open alerts go on once storage works again | Tests with a store that refuses to save and with a used-up limit, which also measure how late the alerts are |
+| KEEP-9 | Every kind of saved data can be read by the version before and the version after it (ENG-11) | Fixed examples from each deployed version, read in both directions |
+
+## Showing that the promises hold together
+
+The core is proven. These requirements cover the whole pager, when events overlap, arrive in the wrong order or fail together. A simulation isn't a proof, and no document calls it one.
+
+| Code | Requirement | Pass check |
+| --- | --- | --- |
+| SIM-1 | Calls between the pager's parts that arrive late or in the wrong order never drop an open alert from the list of open alerts | A test that delivers them in the wrong order |
+| SIM-2 | A model covers events that overlap in one alert, such as an answer during a send. Every point where the code waits is marked with what can run meanwhile | The model finds the bugs of #72, #73, #74 and #78 when each repair is undone. Where it can't, `PROOFS.md` says so. A new point without a mark fails a check |
+| SIM-3 | A simulator runs the whole pager with many alerts and faults, and one seed decides everything. Nothing accepted is lost, invented or sent to the wrong person | A fixed set of seeds in under 60 seconds in CI, and up to 60 minutes each night |
+| SIM-4 | Once the faults stop, every open alert moves on or ends within two minutes, and one more minute for every 40 alerts that are late | The simulator checks it for each seed |
+| SIM-5 | One command replays a failure. It is cut down to the fewest events, and becomes a permanent test | A planted failure |
+| SIM-6 | The simulator is tested with at least 10 planted bugs | A list of which it caught, which it missed, and how many seeds each needed |
+| SIM-7 | A pull request that changes who is contacted or how an alert ends fails, unless it says that this is intended and names the requirement | 10,000 seeds on main and on the pull request. Versions that can't run the same seeds are "not comparable", never "no change" |
 
 ## Choices made
 

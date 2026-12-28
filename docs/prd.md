@@ -600,7 +600,7 @@ Phase 1 builds the first version of the pager. It ends when an alert sent by an 
 Three documents hold the details, and this section holds the order and the checks:
 
 - [engine.md](engine.md): what the engine promises (ENG-1 to ENG-11). Approved.
-- [first-version.md](first-version.md): the 23 requirements (SEND, PLAN, TEL, KEEP), each with a pass check. Approved.
+- [first-version.md](first-version.md): the 34 requirements (SEND, PLAN, TEL, KEEP, SIM), each with a pass check. Approved.
 - [status.md](status.md): where the work stands today.
 
 The quality bar and the working rules above stay as they are. The Phase 0 requirements for code, proofs, tests and CI go on applying to everything new.
@@ -626,6 +626,7 @@ The numbers go on from Phase 0. Each milestone is one or more small pull request
 | 14. The example is removed | The Phase 0 counter, its storage and its tests are deleted, once each of its checks has a counterpart for the engine | The choice in [first-version.md](first-version.md) | Done on 28 December 2026 in #68: the full check passed, and every gate still rejects its broken example. On Cloudflare, an alert was then sent, delivered and resolved |
 | 15. Telegram | Messages with buttons, answers, connecting a person with a code, and refusals | TEL-1 to TEL-6 | A pretend Telegram covers every case, then one real alert is answered on a phone |
 | 16. Install and show | A guide for installing, a guide for sending alerts, and a demo with made-up alerts | KEEP-6 | A fresh agent installs it in 15 minutes from the documents alone |
+| 18. The promises hold together | A repair of the list of open alerts if it is needed, a model of overlapping events, a simulator for the whole pager, a comparison of behaviour in pull requests, and the known gaps | SIM-1 to SIM-7, KEEP-8, KEEP-9, TEL-7 | Every check in [first-version.md](first-version.md#showing-that-the-promises-hold-together) passes. It comes before 17, and has the higher number because it was added later |
 | 17. Exit check, then the review | The exit criteria below, then the same steps as the Phase 0 review | All | The review finds no must-haves, and Karthik closes the phase |
 
 **What can run side by side:** 12 can start while 11 is built, because the plan file and the sender secrets touch neither timers nor storage. The Telegram message format and the pretend Telegram of 15 can start after 10. Everything else follows the order above. Only one heavy build runs on the laptop at a time.
@@ -698,11 +699,11 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 | The free plan is too small for real use | Measured in milestone 13: it is enough for about 3,000 short alerts a day. If that is too few, fewer writes for each step, or the paid plan |
 | Telegram fails or limits the bot | The decision above. A second channel is a later phase |
 | The tests agree with the code, and both are wrong | The model is written apart from the code, and real alerts are sent on a phone |
-| The scope grows | Anything outside the 23 requirements goes to the backlog, and waits for the review |
+| The scope grows | Anything outside the 34 requirements goes to the backlog, and waits for the review |
 
 ### Exit criteria for Phase 1
 
-- [ ] All 23 requirements of the first version pass their check, or have an exception approved by Karthik
+- [ ] All 34 requirements of the first version pass their check, or have an exception approved by Karthik
 - [ ] ENG-1 to ENG-11 are each shown by a proof, the model or a test, and `PROOFS.md` says which
 - [x] 1,000 made-up alerts on Cloudflare all end as acknowledged, resolved or unanswered, and none is missing
 - [ ] A real alert was sent by an agent, delivered by Telegram, answered on a phone, and came to rest
@@ -754,3 +755,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.27 | 28 December 2026 | If the whole pager stops, the sender has to notice: it checks until someone answers (FAIL-3, FAIL-5, FAIL-9, FAIL-10) | Decided by Karthik |
 | 0.28 | 28 December 2026 | Contributing made easier for people outside the project: the form of issues, commits and pull request texts is only a hint for them. The sign-off, the tests and the proofs still count (REP-4, CHT-1, COM-8) | Requested by Karthik |
 | 0.29 | 28 December 2026 | An optional heartbeat added, off by default, so that a service outside Bellrope can notice when it stops (KEEP-7). The sender still checks until someone answers, as decided in 0.27 | Decided by Karthik |
+| 0.30 | 28 December 2026 | Milestone 18 added before the exit check: the whole pager keeps its promises when events overlap, arrive in the wrong order or fail together (SIM-1 to SIM-7, KEEP-8, KEEP-9, TEL-7) | Approved by Karthik |
