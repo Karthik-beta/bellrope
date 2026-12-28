@@ -13,7 +13,7 @@ use crate::saved::{
 };
 use crate::telegram::{self, read_update, taken, Button, Outcome, Update};
 use bellrope_core::engine::{Alert, Answer, Entry, Event, Place, Plan, Status, Timer};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most lines of history in one answer. The longest plan writes fewer in one round. Without a limit, a key that is
@@ -43,7 +43,8 @@ pub struct OneAlert<'a, S, O> {
     opening: Option<(String, Vec<String>)>,
     /// Who answers in this request, as the earlier messages will show it.
     who: String,
-    chats: OnceCell<BTreeMap<String, i64>>,
+    /// The people that were looked up, and who of them has connected in which chat.
+    chats: RefCell<Option<(Vec<String>, BTreeMap<String, i64>)>>,
     /// Whether this event has changed the storage already.
     changed: Cell<bool>,
 }
@@ -59,7 +60,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
             object_id,
             opening: None,
             who: "the sender".into(),
-            chats: OnceCell::new(),
+            chats: RefCell::new(None),
             changed: Cell::new(false),
         }
     }
@@ -190,7 +191,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         if matches!(self.load().await?, Some((alert, _)) if alert.status == Status::Open) {
             return Ok(false);
         }
-        Ok(self.chats(names).await.is_ok_and(BTreeMap::is_empty)) // others
+        Ok(self.chats(names).await.is_ok_and(|chats| chats.is_empty())) // others
     }
 
     /// What a sender reads about the alert.
@@ -232,15 +233,15 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         ))
     }
 
-    /// The chat numbers of everyone in the alert's plan who has connected. Asked once in each run.
-    async fn chats(&self, names: &[String]) -> Result<&BTreeMap<String, i64>, Failure> {
-        if self.chats.get().is_none() {
-            let found = self.others.people(names).await?; // others
-
-            // Nothing else can have set it to something different.
-            let _ = self.chats.set(found);
+    /// The chat numbers of these people, if they have connected. Asked once in each run, and again if the alert starts
+    /// over with another plan meanwhile.
+    async fn chats(&self, names: &[String]) -> Result<BTreeMap<String, i64>, Failure> {
+        if let Some((_, chats)) = self.chats.borrow().as_ref().filter(|(of, _)| of == names) {
+            return Ok(chats.clone());
         }
-        Ok(self.chats.get_or_init(BTreeMap::new))
+        let found = self.others.people(names).await?; // others
+        self.chats.replace(Some((names.to_vec(), found.clone())));
+        Ok(found)
     }
 
     async fn names(&self) -> Result<Vec<String>, Failure> {
@@ -396,7 +397,7 @@ impl<'a, S: Storage, O: Others> OneAlert<'a, S, O> {
         let names = self.names().await?; // storage
 
         // First, because another event can change the alert while this waits.
-        let chats = self.chats(&names).await?.clone(); // others
+        let chats = self.chats(&names).await?; // others
         let saved = self.load().await?; // storage
         let saved = saved.as_ref().map(|(alert, plan)| (*alert, plan));
         let people: Vec<_> = chats.values().copied().collect();
