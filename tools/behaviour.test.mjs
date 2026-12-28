@@ -46,17 +46,37 @@ test("no change is 0 of all", () => {
 test("another person fails, with the smallest example and the line to add", () => {
   const { failed, text } = judge(OTHERS);
   assert.ok(failed);
-  assert.match(text, /^1 of 3 histories changed\nwho is contacted: 1\. Smallest: seed 1, key-0/);
+  assert.match(
+    text,
+    /^1 of 3 histories changed\nwho is contacted: 1, 0 of them without faults\. Smallest: seed 1, key-0/,
+  );
   assert.match(text, /base: 101 \(round\/step 1\/0\), 102/);
   assert.match(text, /behaviour\.mjs --seed 1\n/);
   assert.match(text, /^Behaviour changed: ENG-4$/m);
+});
+
+test("a difference that only shows with faults says so", () => {
+  assert.match(judge(OTHERS).text, /^Without faults, nobody else is contacted/m);
+  // Seed 0 has no faults.
+  const calm = verdict(
+    compare(
+      parse(side(), 0, 3),
+      parse(
+        side().replaceAll('"seed":0', '"seed":9').replaceAll('"seed":1', '"seed":0').replaceAll('"seed":9', '"seed":1'),
+        0,
+        3,
+      ),
+    ),
+    statement("", DOCS),
+  );
+  assert.doesNotMatch(calm.text, /Without faults, nobody/);
 });
 
 test("another end fails", () => {
   for (const change of [{ end: "resolved in round 1" }, { pressed: [1] }]) {
     const found = judge(side(change));
     assert.ok(found.failed);
-    assert.match(found.text, /how an alert ends: 1\./);
+    assert.match(found.text, /how an alert ends: 1, /);
   }
 });
 
@@ -70,17 +90,17 @@ test("another time or other rows alone are only reported", () => {
     }),
   );
   assert.equal(later.failed, false);
-  assert.match(later.text, /only the timing: 1\./);
+  assert.match(later.text, /only the timing: 1, /);
   const more = judge(side({}, 10));
   assert.equal(more.failed, false);
-  assert.match(more.text, /rows written: 1\. .*all alerts\n {2}base: 9\n {2}now: {2}10/);
+  assert.match(more.text, /rows written: 1, .*all alerts\n {2}base: 9\n {2}now: {2}10/);
 });
 
 test("an intended change passes only with a requirement that exists", () => {
   assert.equal(judge(OTHERS, "**Behaviour changed:** ENG-4, the order").failed, false);
   for (const body of [
     "Behaviour changed: none",
-    "Behaviour changed: ENG-999",
+    `Behaviour changed: ENG-${999}`,
     "Behaviour changed:\nENG-4",
     "ENG-4",
     "<!-- Behaviour changed: ENG-4 -->",

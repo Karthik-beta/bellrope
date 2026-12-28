@@ -21,7 +21,7 @@ const KINDS = /** @type {const} */ (["who is contacted", "how an alert ends", "o
  * @typedef {{ contacts: [number, string, number][], end: string, pressed: number[] }} Alert a contact is the chat, "round/step" or "last", and the time
  * @typedef {{ seed: number, rows: number, alerts: Record<string, Alert> }} History
  * @typedef {{ seed: number, alert: string, before: string, after: string }} Example
- * @typedef {{ seeds: number, changed: number, kinds: Partial<Record<typeof KINDS[number], { count: number, example: Example }>> }} Difference
+ * @typedef {{ seeds: number, changed: number, kinds: Partial<Record<typeof KINDS[number], { count: number, calm: number, example: Example }>> }} Difference `calm` counts the seeds without faults, which are the even ones
  */
 
 /**
@@ -77,12 +77,16 @@ const SHOWN = {
 export function compare(before, after) {
   /** @type {Difference} */
   const difference = { seeds: before.length, changed: 0, kinds: {} };
-  /** The smallest has the fewest alerts and contacts. */
+  /** The smallest has no faults if one can be, then the fewest alerts and contacts. */
   const sizes = new Map();
   before.forEach((old, at) => {
     const now = /** @type {History} */ (after[at]);
     const keys = [...new Set([...Object.keys(old.alerts), ...Object.keys(now.alerts)])].toSorted();
-    const size = keys.length * 1000 + keys.reduce((sum, key) => sum + (old.alerts[key]?.contacts.length ?? 0), 0);
+    const calm = old.seed % 2 === 0;
+    const size =
+      (calm ? 0 : 1e9) +
+      keys.length * 1000 +
+      keys.reduce((sum, key) => sum + (old.alerts[key]?.contacts.length ?? 0), 0);
     /** @type {[typeof KINDS[number], string, string, string][]} */
     const found = [];
     for (const kind of KINDS.slice(0, 3)) {
@@ -96,8 +100,13 @@ export function compare(before, after) {
     if (found.length === 0) return;
     difference.changed += 1;
     for (const [kind, alert, from, to] of found) {
-      const entry = (difference.kinds[kind] ??= { count: 0, example: { seed: 0, alert: "", before: "", after: "" } });
+      const entry = (difference.kinds[kind] ??= {
+        count: 0,
+        calm: 0,
+        example: { seed: 0, alert: "", before: "", after: "" },
+      });
       entry.count += 1;
+      entry.calm += Number(calm);
       if (size < (sizes.get(kind) ?? Infinity)) {
         sizes.set(kind, size);
         entry.example = { seed: old.seed, alert, before: from, after: to };
@@ -155,10 +164,16 @@ export function verdict(result, said) {
     if (!found) return [];
     const { seed, alert, before, after } = found.example;
     return [
-      `${kind}: ${count(found.count)}. Smallest: seed ${seed}, ${alert === "all" ? "all alerts" : alert}\n  base: ${cut(before)}\n  now:  ${cut(after)}\n  See it: mise exec -- node tools/behaviour.mjs --seed ${seed}`,
+      `${kind}: ${count(found.count)}, ${count(found.calm)} of them without faults. Smallest: seed ${seed}, ${alert === "all" ? "all alerts" : alert}\n  base: ${cut(before)}\n  now:  ${cut(after)}\n  See it: mise exec -- node tools/behaviour.mjs --seed ${seed}`,
     ];
   });
-  const serious = Boolean(result.kinds["who is contacted"] ?? result.kinds["how an alert ends"]);
+  const contacts = result.kinds["who is contacted"];
+  const ends = result.kinds["how an alert ends"];
+  const serious = Boolean(contacts ?? ends);
+  if (serious && !contacts?.calm && !ends?.calm)
+    parts.push(
+      "Without faults, nobody else is contacted and no alert ends in another way. One more write or wait can do this, because it can fail.",
+    );
   const failed = serious && !said.requirement;
   const last = !serious
     ? result.changed > 0
