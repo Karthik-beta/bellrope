@@ -123,8 +123,11 @@ export function compare(before, after) {
  * @returns {{ said: boolean, requirement: string | undefined }}
  */
 export function statement(body, requirements) {
+  // Without comments, and an open one hides the rest, as on GitHub.
   const line = body
-    .replace(/<!--[\s\S]*?-->/g, "")
+    .split("<!--")
+    .map((part, at) => (at === 0 ? part : part.split("-->").slice(1).join("-->")))
+    .join("")
     .replaceAll("*", "")
     .match(/^[ \t]*Behaviour changed:[ \t]*(\S.*)$/im)?.[1];
   const codes = line?.match(/\b[A-Z]{2,5}-\d+\b/g) ?? [];

@@ -100,7 +100,8 @@ test("an intended change passes only with a requirement that exists", () => {
   assert.equal(judge(OTHERS, "**Behaviour changed:** ENG-4, the order").failed, false);
   for (const body of [
     "Behaviour changed: none",
-    `Behaviour changed: ENG-${999}`,
+    "Behaviour changed: NONE-1",
+    "<!-- never closed\nBehaviour changed: ENG-4",
     "Behaviour changed:\nENG-4",
     "ENG-4",
     "<!-- Behaviour changed: ENG-4 -->",
