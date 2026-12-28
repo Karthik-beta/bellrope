@@ -1,6 +1,6 @@
 # Proofs
 
-What is proven about Bellrope, what is only tested, and what has to be trusted. All of it is about the engine, which runs in tests and in a test deployment.
+What is proven about Bellrope, what is only tested, and what has to be trusted. It covers the core, the two models, the Cloudflare adapter, its local runtime tests and the simulator of the whole pager. The engine runs in tests and in a test deployment.
 
 ## Proven
 
@@ -65,7 +65,8 @@ To see whether this model finds real mistakes, `tools/model.mjs` takes away one 
 | Only people in the plan can answer, an old button changes nothing, everyone gets the last message, and earlier messages show who answered (TEL-1 to TEL-6, PLAN-5) | [`telegram.rs`](crates/cloudflare/tests/telegram.rs), and [`answers.test.ts`](tests/skeleton/answers.test.ts) with a pretend Telegram |
 | No log holds a token, a chat number, a name, a text or a code | `answers.test.ts` and `senders.test.ts`, for what happens in them |
 | Many alerts with random plans, delays, refusals, answers, crashes, lost alarms and repeats | [`simulation.rs`](crates/cloudflare/tests/simulation.rs). Each has an object of its own, so each is simulated by itself |
-| The whole pager with many alerts at once, when calls are late, lost or in the wrong order, objects stop, storage refuses, records are damaged and clocks jump. Once the faults stop, every accepted alert goes on in time (SIM-3, SIM-4) | [`whole_pager.rs`](crates/cloudflare/tests/whole_pager.rs), with the real code of the alerts, the list of open alerts, the senders' counts and the list of people, and a [pretend Cloudflare and Telegram](crates/cloudflare/tests/cloud/mod.rs). It is a simulation and not a proof |
+| The whole pager with many alerts at once, when calls are late, lost or in the wrong order, objects stop, storage refuses, records of alerts and entries of the list of open alerts are damaged, and clocks jump. Once the faults stop, a message has to leave for every open accepted alert, or its status, round or step has to change, within the longest step wait of any plan in that run, plus 2 minutes, 1 more for every 40 alerts, and the time the clock went back. An acknowledged alert has the same limit with the return time in place of the step wait, if every plan returns it. Alerts with a damaged record are left out. This is looser than SIM-4, which allows 2 minutes and 1 more for every 40 late alerts (SIM-3, SIM-4) | [`whole_pager.rs`](crates/cloudflare/tests/whole_pager.rs), with the real code of the alerts, the list of open alerts, the senders' counts and the list of people, and a [pretend Cloudflare and Telegram](crates/cloudflare/tests/cloud/mod.rs). It is a simulation and not a proof |
+| A pull request doesn't change who is contacted or how an alert ends without saying so (SIM-7) | [`behaviour.mjs`](tools/behaviour.mjs) compares the simulated histories of 10,000 seeds with those of the base. Half of them have no faults. It is a comparison and not a proof: what no seed reaches, or what the pretend Cloudflare doesn't imitate, stays unseen |
 | The Worker's secret check, storage, timers and logs | `pager.test.ts` and `senders.test.ts`, in Cloudflare's local runtime |
 | The tests themselves notice planted bugs | [`mutants.mjs`](tools/mutants.mjs) |
 | The simulator of the whole pager notices planted bugs (SIM-6). One is missed on purpose: an old button that the adapter lets through, because the core refuses it too | [`planted.mjs`](tests/gates/planted.mjs), every night. Its run shows how many seeds each bug needed |

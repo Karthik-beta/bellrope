@@ -156,7 +156,7 @@ fn look(all: &Rc<Cloud>, keys: &BTreeSet<String>) -> BTreeMap<String, State> {
             let answer = cloud.request("reader", &key, Wish::Read).await;
             told(&cloud, &key, false, answer);
         };
-        all.of("the reader", || all.spawn(None, read));
+        all.within("the reader", || all.spawn(None, read));
     }
     all.run_until(all.now_ms.get() + 200);
     let seen = all.seen.borrow();
@@ -195,11 +195,11 @@ struct Run {
 fn send(cloud: &Rc<Cloud>, count: u64, for_ms: u64) {
     for number in 0..count {
         let key = format!("key-{number}");
-        let (mut at_ms, turns) = cloud.of(&key, || (cloud.below(for_ms / 2), cloud.below(5)));
+        let (mut at_ms, turns) = cloud.within(&key, || (cloud.below(for_ms / 2), cloud.below(5)));
         // The sender repeats itself, or sends news about the same key, or says that it is over.
         for turn in 0..=turns {
             let about = format!("{key}, request {turn}");
-            cloud.of(&about, || {
+            cloud.within(&about, || {
                 let text = (cloud.below(5) > 0 || turn == 0).then(|| format!("text {turn} of {key}"));
                 let sender = if number % 2 == 0 { "website" } else { "backup" };
                 let key = key.clone();
@@ -266,12 +266,13 @@ fn mishap(run: &mut Run, count: u64) {
 }
 
 /// Things go wrong for a while. All of it is decided here, by the choices of the cloud.
-fn trouble(cloud: &Rc<Cloud>) -> Run {
+fn trouble_in(cloud: &Rc<Cloud>, watch: bool) -> Run {
+    cloud.timeline.replace(watch.then(Vec::new));
     connect(cloud);
-    let plan = cloud.of("the plan", || plan(cloud));
+    let plan = cloud.within("the plan", || plan(cloud));
     cloud.plan.replace(plan.clone());
     cloud.checks.set(true);
-    cloud.of("the check", || cloud.after(cloud.below(MINUTE), Cloud::check));
+    cloud.within("the check", || cloud.after(cloud.below(MINUTE), Cloud::check));
     // Each kind of fault happens in half of the runs, so that one doesn't always hide another.
     let some = |most: u64| if cloud.below(2) == 0 { 0 } else { 1 + cloud.below(most) };
     let faults = Faults {
@@ -287,6 +288,8 @@ fn trouble(cloud: &Rc<Cloud>) -> Run {
         refuse_change: 0,
     };
     let refuse_change = some(200);
+    let quiet = cloud.quiet.get();
+    let faults = if quiet { Faults::default() } else { faults };
     cloud.presses.set(cloud.below(400));
     let many = match cloud.below(20) {
         19 => 90,
@@ -312,9 +315,10 @@ fn trouble(cloud: &Rc<Cloud>) -> Run {
     cloud.faults.set(faults);
     for minute in 1..=for_ms / MINUTE {
         cloud.run_until(start_ms + minute * MINUTE);
-        cloud.of(&format!("minute {minute}"), || {
+        cloud.within(&format!("minute {minute}"), || {
             // A time in which nothing can be written, as when the store is full or the day's limit is used up.
             let refuse_change = match cloud.below(10) {
+                _ if quiet => 0,
                 8 => 1000,
                 1..4 => refuse_change,
                 // An outage often lasts longer than a minute.
@@ -326,7 +330,9 @@ fn trouble(cloud: &Rc<Cloud>) -> Run {
                 refuse_change,
                 ..faults
             });
-            mishap(&mut run, count);
+            if !quiet {
+                mishap(&mut run, count);
+            }
         });
     }
     cloud.note(|| "the faults stop".into());
@@ -785,9 +791,8 @@ fn later(seed: u64) -> bool {
 
 /// Runs a cloud from start to end. A panic counts as a broken rule too, so that its seed isn't lost.
 fn run(cloud: &Rc<Cloud>, later: bool, watch: bool) -> Result<(), String> {
-    cloud.timeline.replace(watch.then(Vec::new));
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let run = trouble(cloud);
+        let run = trouble_in(cloud, watch);
         let keys = run.keys();
         run.calm(&keys)?;
         for key in &keys {
@@ -1087,4 +1092,10 @@ fn an_earlier_message_never_takes_a_new_text() {
             "The door is open\n\nAlert key-0"
         ]
     );
+}
+
+/// Writes what happens in each seed to the file in `BELLROPE_HISTORY`, for `tools/behaviour.mjs` (SIM-7).
+#[test]
+fn history_of_every_seed() {
+    cloud::history::export();
 }

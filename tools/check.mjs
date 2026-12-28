@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BEHAVIOUR } from "./behaviour.mjs";
 import { changedFiles, isMain, read, root } from "./lib.mjs";
 import { quintEnvironment } from "./model.mjs";
 import { failuresOf, localReport } from "./report.mjs";
@@ -269,6 +270,17 @@ export const CHECKS = [
     parts: 2,
     run: ["node", "tools/journey.mjs"],
     fix: "Correct the Worker. The runtime's log is shown above",
+  },
+  {
+    name: "behaviour",
+    group: "behaviour",
+    docs: "docs/guides/recipes.md#change-behaviour-on-purpose",
+    // CI also reads the pull request's text.
+    reproduce: 'PR_BODY="$(gh pr view --json body --jq .body)" mise run check:one -- behaviour',
+    files: BEHAVIOUR,
+    slow: true,
+    run: ["node", "tools/behaviour.mjs"],
+    fix: "If you meant the change, add to the pull request's text: Behaviour changed: and its requirement. Otherwise correct the code",
   },
   {
     name: "mutants",

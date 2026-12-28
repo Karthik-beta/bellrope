@@ -12,6 +12,7 @@ const copy = join(root, "target", "gates", "work");
 /** Seconds that the examples of a check took in CI on 28 December 2026. The others take less than five. */
 const SECONDS = new Map([
   ["mutants", 87],
+  ["behaviour", 90],
   ["journey", 60],
   ["wasm-lint", 36],
   ["unit", 33],

@@ -130,6 +130,8 @@ An object for each alert can't list the others. A list of open alerts is needed 
 
 Measured on Cloudflare on 27 December 2026, with [alerts sent from CI](https://github.com/Karthik-beta/bellrope/actions/runs/52134283452). The plan had three steps, and nobody in it was connected, so every step was refused at once. Half of the alerts were resolved straight away. The others ran out, and their last message was tried for an hour.
 
+The 33 stored rows for each alert and the about 3,000 alerts a day were measured on 27 December 2026, before refused messages were tried again and before other later changes. They weren't measured again.
+
 | | Result | Free plan |
 | --- | --- | --- |
 | Alerts that ended as they should | 1,000 of 1,000 | |
