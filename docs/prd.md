@@ -653,7 +653,9 @@ agent ── POST with a secret ──▶ Worker ──▶ one object for each a
 
 **Decided on 27 December 2026:** after a refusal, the next person is still tried at once, but the plan waits before it repeats or ends. The wait is the one of the step that was refused. So a failure has to last as long as those waits before an alert is given up.
 
-Not chosen: trying the same message a few times before calling it refused, and leaving it as it was.
+**Changed on 28 December 2026:** the review of Phase 1 found that this wasn't true for the last step. Its message was never tried again, so one short failure could use up the only contact of a plan with one person. The refused message is now tried again during the wait: after 30 seconds, 2 minutes, 8 minutes and so on, and once more at its end. These tries store more, so a sender may start 600 alerts a day only with a plan of up to 8 steps, and no longer 13 (SEND-6).
+
+Not chosen: trying the same message a few times before the next person is contacted, and leaving it as it was.
 
 The last message to everyone is also tried again every five minutes until Telegram takes it, for up to an hour. That belongs to milestone 11 too.
 
@@ -748,3 +750,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.23 | 27 December 2026 | After refused messages, the plan waits before it repeats or ends (ENG-6, TEL-4) | Decided by Karthik |
 | 0.24 | 28 December 2026 | Milestone 13 done: 1,000 alerts measured on Cloudflare (KEEP-5), and the sender limit kept, but lowered for long plans (SEND-6) | Measurement requested by Karthik |
 | 0.25 | 28 December 2026 | Milestone 14 done: the Phase 0 example removed from the code and from Cloudflare | Deletion approved by Karthik |
+| 0.26 | 28 December 2026 | A refused message is tried again while the plan waits (ENG-6, TEL-4), and the sender limit is lower for plans of more than 8 steps (SEND-6). Found in the review of Phase 1 | Decisions delegated by Karthik |

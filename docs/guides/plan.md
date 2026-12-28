@@ -47,5 +47,5 @@ The check lists every problem with its line, such as `plan.txt, line 2: a wait i
 
 - **Before a deployment:** `mise run deploy` runs the same check, and stops if the plan is wrong or missing.
 - **In the Worker:** if a bad plan gets there another way, each new alert is refused with status 500 and the list of problems, and nothing is saved.
-- **A long plan allows fewer alerts.** With more than 13 steps, repeats included, each sender may start [fewer than 600 a day](../engine.md).
+- **A long plan allows fewer alerts.** With more than 8 steps, repeats included, each sender may start [fewer than 600 a day](../engine.md).
 - **Open alerts aren't affected.** Each keeps the plan it started with (PLAN-2), also after a good plan is deployed.

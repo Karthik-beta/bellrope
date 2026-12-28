@@ -105,14 +105,79 @@ fn a_channel_that_refuses_everything_takes_as_long_as_the_plan_waits() {
     run(&host, 9);
     assert_eq!(steps(&host), [0, 1], "the second person is reached at once");
     run(&host, 19);
-    assert_eq!(steps(&host), [0, 1, 2, 3], "then the plan waits before it repeats");
+    assert_eq!(
+        steps(&host),
+        [0, 1, 1, 2, 3],
+        "then the plan waits before it repeats, and tries again"
+    );
     run(&host, 20);
-    assert_eq!(steps(&host), [0, 1, 2, 3, 4]);
+    assert_eq!(steps(&host), [0, 1, 1, 2, 3, 3, 4]);
     host.refuses.borrow_mut().insert(5);
     run(&host, 39);
-    assert_eq!((steps(&host).len(), status(&host)), (6, Some(Status::Open)));
+    assert_eq!((steps(&host).len(), status(&host)), (8, Some(Status::Open)));
     run(&host, 40);
     assert_eq!((status(&host), host.last_messages.get()), (Some(Status::Unanswered), 1));
+}
+
+/// One person, and a channel that refuses the first message. A short failure must not cost the only contact.
+#[test]
+fn a_refused_message_is_tried_again_while_its_step_waits() {
+    const SECOND: u64 = 1_000;
+    let host = Pocket::default();
+    host.refuses.borrow_mut().insert(0);
+    receive(&host, &plan(&[600 * SECOND], None)).unwrap();
+    let mut tries = Vec::new();
+    for second in 0..=600 {
+        let before = steps(&host).len();
+        run(&host, second * SECOND);
+        tries.extend((before..steps(&host).len()).map(|_| second));
+    }
+    assert_eq!(tries, [0, 30, 120, 480, 600]);
+    assert_eq!(status(&host), Some(Status::Unanswered));
+
+    receive(&host, &plan(&[600 * SECOND], None)).unwrap();
+    run(&host, 640 * SECOND);
+    host.refuses.take();
+    run(&host, 720 * SECOND);
+    let last = |host: &Pocket| host.history.borrow().last().map(|(entry, _)| *entry);
+    assert_eq!(last(&host), Some(Entry::Taken));
+    let sent = steps(&host).len();
+    run(&host, 1_319 * SECOND);
+    assert_eq!(
+        (status(&host), steps(&host).len()),
+        (Some(Status::Open), sent),
+        "the person has the whole ten minutes, and gets it once"
+    );
+    run(&host, 1_320 * SECOND);
+    assert_eq!(
+        (status(&host), last(&host)),
+        (Some(Status::Unanswered), Some(Entry::TimedOut))
+    );
+}
+
+#[test]
+fn a_message_that_goes_out_late_still_leaves_time_to_answer() {
+    const MINUTE: u64 = 60_000;
+    let host = Pocket::default();
+    receive(&host, &plan(&[5 * MINUTE, 5 * MINUTE], None)).unwrap();
+    // Nothing ran for an hour.
+    host.now_ms.set(60 * MINUTE);
+    run(&host, 65 * MINUTE - 1);
+    assert_eq!((steps(&host), status(&host)), (vec![0], Some(Status::Open)));
+    run(&host, 70 * MINUTE - 1);
+    assert_eq!((steps(&host), status(&host)), (vec![0, 1], Some(Status::Open)));
+}
+
+#[test]
+fn a_new_round_drops_the_last_message_of_the_one_before() {
+    let host = Pocket::default();
+    host.refuses_last.set(true);
+    receive(&host, &plan(&[10], None)).unwrap();
+    run(&host, 20);
+    assert_eq!((status(&host), host.last_messages.get()), (Some(Status::Unanswered), 1));
+    receive(&host, &plan(&[KEEP_MS], None)).unwrap();
+    run(&host, KEEP_MS / 2);
+    assert_eq!((status(&host), host.last_messages.get()), (Some(Status::Open), 1));
 }
 
 #[test]
@@ -172,11 +237,13 @@ fn an_answer_is_shown_in_the_earlier_messages_at_once_and_within_the_limit() {
 #[test]
 fn the_last_message_gets_a_run_of_its_own() {
     let host = Pocket::default();
+    host.refuses.borrow_mut().insert(0);
     receive(&host, &plan(&[10], None)).unwrap();
-    // The run comes so late that the step's message goes out and its time is over at once.
+    assert_eq!(now(wake(&host)), Ok(Some(10)));
+    // The refused message is tried once more, and then the step's time is over.
     host.now_ms.set(50);
     assert_eq!(now(wake(&host)), Ok(Some(50)));
-    assert_eq!((steps(&host), host.last_messages.get()), (vec![0], 0));
+    assert_eq!((steps(&host), host.last_messages.get()), (vec![0, 0], 0));
     assert_eq!(
         (status(&host), host.listed_ms.get()),
         (Some(Status::Unanswered), Some(50))
@@ -495,8 +562,12 @@ fn after_a_failed_run_a_timer_that_is_due_sooner_still_fires_in_time() {
         "a late timer isn't tried without a pause"
     );
     host.changes_left.set(None);
+    // The first message goes out late, so its step gets its ten milliseconds again.
     now(wake(&host)).unwrap();
-    assert_eq!(now(retry_at(&host)), 10 + RETRY_MS, "nothing is due sooner");
+    host.now_ms.set(20);
+    now(wake(&host)).unwrap();
+    assert_eq!(steps(&host), [0, 0, 1]);
+    assert_eq!(now(retry_at(&host)), 20 + RETRY_MS, "nothing is due sooner");
 }
 
 /// FAIL-8: storage refuses every change for a while.
