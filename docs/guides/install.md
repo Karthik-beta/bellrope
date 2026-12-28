@@ -226,7 +226,7 @@ The `workers.dev` subdomain and the Cloudflare account stay.
 
 | Part | State on 28 December 2026 |
 | --- | --- |
-| The commands of steps 4, 6, 8 and 9 | Tests with a pretend Telegram and a pretend Worker. Not with the real ones, and not by typing a token in a real terminal |
+| The commands of steps 4, 6, 8 and 9 | Tests with a pretend Telegram and a pretend Worker. Step 8 also worked once with the real ones, without `--fixed-ip`. Nobody has typed a token in a real terminal yet |
 | `--fixed-ip` | A test. The same setting, made by hand, worked on one deployment |
 | Deploying, connecting one person, and answering on a phone | Done by the maintainer. The permissions of that token aren't written down |
 | The token with one permission | Not tried |
