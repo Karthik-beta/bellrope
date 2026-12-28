@@ -5,30 +5,18 @@
 use crate::engine_object::post_text;
 use crate::log;
 use crate::plan_file::good_name;
-use crate::saved::read_json;
 use crate::senders::is_owner;
-use crate::telegram::{
-    connect, connected, from_telegram, invite, read_update, remove, reply, Book, Button, Call, Outcome, Update,
-};
-use serde::de::DeserializeOwned;
+use crate::telegram::{answer_people, connected, from_telegram, read_update, reply, Button, Call, Outcome, Update};
 use std::collections::BTreeMap;
 use worker::js_sys::{global, Function, Reflect, Uint8Array};
 use worker::wasm_bindgen::JsCast;
 use worker::{
-    console_log, durable_object, wasm_bindgen, web_sys, AbortSignal, Date, DurableObject, Env, Error, Fetch, Headers,
-    Method, Request, RequestInit, Response, Result, State, Storage,
+    console_log, durable_object, wasm_bindgen, web_sys, AbortSignal, DurableObject, Env, Error, Fetch, Headers, Method,
+    Request, RequestInit, Response, Result, State,
 };
 
 /// No answer within this time counts as a refusal (TEL-4).
 const TIMEOUT_MS: u32 = 10_000;
-
-/// Reads something that is stored as JSON.
-pub async fn stored<T: DeserializeOwned>(storage: &Storage, name: &str) -> Result<Option<T>> {
-    let Some(text) = storage.get::<String>(name).await? else {
-        return Ok(None);
-    };
-    read_json(name, &text).map(Some).map_err(Error::RustError)
-}
 
 /// Sends something to Telegram, and returns the answer if it was a good one. Any other is logged.
 pub async fn tell(env: &Env, key: &str, call: Call) -> Option<String> {
@@ -168,38 +156,12 @@ impl DurableObject for People {
     async fn fetch(&self, mut request: Request) -> Result<Response> {
         // First, because another request could run while this one waits for its body.
         let body = request.text().await?;
-        let storage = self.state.storage();
-        let mut book: Book = stored(&storage, "people").await?.unwrap_or_default();
-        let now_ms = Date::now().as_millis();
-        let answer = match request.path().as_str() {
-            "/chats" => {
-                let names: Vec<String> = serde_json::from_str(&body).unwrap_or_default();
-                book.chats.retain(|name, _| names.contains(name));
-                return Response::ok(serde_json::to_string(&book.chats)?);
-            }
-            "/invite" => invite(&mut book.waiting, &body, random()?, now_ms),
-            // Only the names. A chat number never leaves this object for the owner.
-            "/people" => return Response::ok(serde_json::to_string(&book.chats.keys().collect::<Vec<_>>())?),
-            "/remove" => {
-                if !remove(&mut book, &body) {
-                    return Response::error(format!("{body} isn't connected, so nothing was changed"), 404);
-                }
-                "removed".into()
-            }
-            "/connect" => {
-                let Some(Update::Text { person, text }) = read_update(&body) else {
-                    return Response::error("not a text", 404);
-                };
-                let Some(name) = connect(&mut book.waiting, &text, now_ms) else {
-                    return Response::error("not a code", 404);
-                };
-                book.chats.insert(name, person);
-                String::new()
-            }
-            _ => return Response::error("not found", 404),
-        };
-        storage.put("people", serde_json::to_string(&book)?).await?;
-        Response::ok(answer)
+        let path = request.path();
+        let random = if path == "/invite" { random()? } else { [0; 16] };
+        match answer_people(&self.state.storage(), &path, &body, random).await? {
+            (200, text) => Response::ok(text),
+            (status, text) => Response::error(text, status),
+        }
     }
 }
 

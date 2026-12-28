@@ -45,7 +45,7 @@ Each step sends one Telegram message to one person: the alert's text, its key, a
 - **A message that was on its way when someone answered is still in the history** (ENG-8), after the answer. It changes nothing else.
 - **A message that goes out late still leaves time to answer.** If it is late by more than a minute, or by half the step's wait, the wait starts again. So an outage doesn't use up a step.
 - **A button counts only for people in the plan, and only in its own round** (TEL-2, TEL-3). Anyone else reads that nothing changed.
-- **After an answer, the earlier messages of the round show who it was** (TEL-5). Each is changed once. If Telegram refuses, that message keeps its buttons, and the answer still counts.
+- **After an answer, the earlier messages of the round show who it was** (TEL-5). Each is changed once. If Telegram refuses, that message keeps its buttons, and the answer still counts. If the same key has started a new round by then, the message says "This was an earlier alert." instead of its old text, which is no longer stored.
 - **An open alert keeps the people it started with,** also after a new plan is deployed (PLAN-2). How to reach them is looked up each time.
 - **The last message goes to everyone in the plan** (PLAN-5). It is saved who has it, so a second try reaches only the others. A stop between the two can still repeat it for one person.
 

@@ -59,10 +59,10 @@ export const missingLints = (file, text) =>
     : [`${file}: add [lints] with workspace = true, which forbids unsafe code (RS-2)`];
 
 /** Where an alert's object waits. */
-const WAITING = ["crates/cloudflare/src/pager.rs", "crates/cloudflare/src/engine_object.rs"];
+const WAITING = ["pager", "alert", "engine_object"].map((name) => `crates/cloudflare/src/${name}.rs`);
 /** The calls to storage during which Cloudflare runs no other event. `sync` isn't one of them. */
 const ALONE =
-  /^(storage\.|\)\??\.)(get|put|put_multiple_raw|delete|delete_all|list|list_with_options|get_alarm|set_alarm)$|^stored$/;
+  /^(storage\.|\)\??\.|self\.|Self::)(get|get_multiple|put|put_multiple_raw|delete|delete_all|list|list_with_options|get_alarm|set_alarm)$|^stored(_text)?$/;
 
 /**
  * What each `.await` waits for, such as `host.save`, with its line.
@@ -110,7 +110,7 @@ export function unmarkedWaits(files) {
   const others = new Set();
   /** @param {string} call */
   const kind = (call) => {
-    const mine = call.match(/^(?:(?:self|host)\.)?(\w+)$/)?.[1];
+    const mine = call.match(/^(?:(?:self|host|alert)\.)?(\w+)$/)?.[1];
     if (mine && own.has(mine)) return others.has(mine) ? "others" : "storage";
     return ALONE.test(call) ? "storage" : "others";
   };

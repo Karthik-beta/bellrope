@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+use crate::outside::{json, stored, Failure, Storage, Value as Stored};
 use crate::saved::status_name;
 use crate::senders::{same_secret, SECRET_LENGTH};
 
@@ -419,4 +420,51 @@ pub fn connect(waiting: &mut Vec<Invite>, text: &str, now_ms: u64) -> Option<Str
         .iter()
         .position(|invite| now_ms < invite.expires_ms && same_secret(&invite.code, &code))?;
     Some(waiting.swap_remove(found).person)
+}
+
+/// Answers a request to the list of people, whose storage this is. Returns the HTTP status and the body. `random` must
+/// come from a secure source for `/invite`, and isn't used for the others.
+///
+/// # Errors
+///
+/// If the list can't be read or saved.
+pub async fn answer_people(
+    storage: &impl Storage,
+    path: &str,
+    body: &str,
+    random: [u8; 16],
+) -> Result<(u16, String), Failure> {
+    let mut book: Book = stored(storage, "people").await?.unwrap_or_default();
+    let now_ms = storage.now_ms();
+    let answer = match path {
+        "/chats" => {
+            let names: Vec<String> = serde_json::from_str(body).unwrap_or_default();
+            book.chats.retain(|name, _| names.contains(name));
+            return Ok((200, json(&book.chats)?));
+        }
+        "/invite" => invite(&mut book.waiting, body, random, now_ms),
+        // Only the names. A chat number never leaves this object for the owner.
+        "/people" => return Ok((200, json(&book.chats.keys().collect::<Vec<_>>())?)),
+        "/remove" => {
+            if !remove(&mut book, body) {
+                return Ok((404, format!("{body} isn't connected, so nothing was changed")));
+            }
+            "removed".into()
+        }
+        "/connect" => {
+            let Some(Update::Text { person, text }) = read_update(body) else {
+                return Ok((404, "not a text".into()));
+            };
+            let Some(name) = connect(&mut book.waiting, &text, now_ms) else {
+                return Ok((404, "not a code".into()));
+            };
+            book.chats.insert(name, person);
+            String::new()
+        }
+        _ => return Ok((404, "not found".into())),
+    };
+    storage
+        .put(vec![("people".to_owned(), Stored::Text(json(&book)?))])
+        .await?;
+    Ok((200, answer))
 }

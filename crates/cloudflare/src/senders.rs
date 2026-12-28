@@ -1,5 +1,7 @@
 //! Who may send alerts, with what text, and how often (SEND-4 to SEND-6).
 
+use crate::outside::{Failure, Storage, Value};
+
 /// The shortest secret that is accepted: 128 random bits, written as hexadecimal digits. Wrong guesses
 /// aren't limited, so a secret has to be too long to guess.
 pub const SECRET_LENGTH: usize = 32;
@@ -152,4 +154,24 @@ impl Allowance {
         self.full_ms = full_ms;
         Ok(())
     }
+}
+
+/// Counts one start of a sender, in the storage of its count. The inner error is how many milliseconds to wait.
+///
+/// # Errors
+///
+/// If the count can't be saved. The alert isn't started then.
+pub async fn count(storage: &impl Storage, steps: usize) -> Result<Result<(), u64>, Failure> {
+    // A count that can't be read must not stop an alert, so it starts again.
+    let full_ms = match storage.get("full_ms").await {
+        Ok(Some(Value::Number(full_ms))) => full_ms,
+        _ => 0,
+    };
+    let mut allowance = Allowance { full_ms };
+    let taken = allowance.take(storage.now_ms(), steps);
+    if taken.is_ok() {
+        let full_ms = Value::Number(allowance.full_ms);
+        storage.put(vec![("full_ms".into(), full_ms)]).await?;
+    }
+    Ok(taken)
 }
