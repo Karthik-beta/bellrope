@@ -33,6 +33,7 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 | A message could go out after someone had answered, or about an earlier round after the same key had started again | [#103](https://github.com/Karthik-beta/bellrope/pull/103) |
 | While storage refused every change, a message that Telegram had taken could go out again at every try, and a sender could get an error without a reason | [#105](https://github.com/Karthik-beta/bellrope/pull/105) |
 | An earlier message could take over the text of a new alert with the same key | [#106](https://github.com/Karthik-beta/bellrope/pull/106) |
+| With a damaged list of people, alerts were accepted although nobody could be contacted, and the owner couldn't repair it | [#109](https://github.com/Karthik-beta/bellrope/pull/109) |
 
 Still open:
 

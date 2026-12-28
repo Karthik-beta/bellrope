@@ -898,7 +898,12 @@ impl Others for Part {
         if found.is_err() {
             self.object.blind.set(self.object.blind.get() + 1);
         }
-        Ok(serde_json::from_str(&found?.1).unwrap())
+        let (status, body) = found?;
+        if status == 500 {
+            // Like `read_chats`, which older versions don't have, and this has to run with them too (SIM-7).
+            return Err(Failure("the list of people is damaged".into()));
+        }
+        Ok(serde_json::from_str(&body).unwrap())
     }
 
     async fn tell(&self, mut call: Call) -> Option<String> {
