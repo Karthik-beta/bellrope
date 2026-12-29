@@ -619,15 +619,17 @@ impl Run {
                     .iter()
                     .filter(|message| message.key == key)
                     .count();
+                let accepted = self.accepted(&key, state.1);
                 let most_ms = match state.0.as_str() {
-                    _ if !self.accepted(&key, state.1) => None,
+                    _ if !accepted => None,
                     "open" => Some(longest_ms),
                     "acknowledged" => return_ms,
                     _ => None,
                 };
                 let now = (sent, state);
                 let entry = last.entry(key.clone()).or_insert_with(|| (now.clone(), self.calm_ms));
-                if entry.0 != now {
+                // A request can take until after the faults. Nothing is promised before its sender has the answer.
+                if entry.0 != now || !accepted {
                     *entry = (now, now_ms);
                 }
                 if let Some(most_ms) = most_ms {
