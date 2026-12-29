@@ -99,6 +99,8 @@ pub struct Object {
     pub id: String,
     pub storage: RefCell<BTreeMap<String, Value>>,
     alarm_ms: Cell<Option<u64>>,
+    /// Whether the alarm that was set last is lost.
+    pub alarm_lost: Cell<bool>,
     /// Goes up whenever the alarm is set, moved or deleted, so that an old one doesn't ring.
     alarm_set: Cell<u64>,
     ringing: Cell<bool>,
@@ -949,7 +951,10 @@ impl Storage for Part {
         object.alarm_ms.set(Some(self.now_ms() + wait_ms));
         object.given_up.set(false);
         object.alarm_set.set(object.alarm_set.get() + 1);
-        if self.cloud.chance(self.cloud.faults.get().lose_alarm) {
+        object
+            .alarm_lost
+            .set(self.cloud.chance(self.cloud.faults.get().lose_alarm));
+        if object.alarm_lost.get() {
             self.cloud.note(|| format!("the alarm of {} is lost", object.name));
         } else {
             self.cloud.ring_later(object, wait_ms + self.cloud.below(30), 0);

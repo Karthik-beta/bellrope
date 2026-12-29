@@ -1,0 +1,10 @@
+# Found by seed 13003003133. Its sender got no answer, its alarm was lost, and the list never knew this round.
+# key-14: round 1800000515885: someone never got the last message (PLAN-5)
+key-14: 515879 4
+key-14, request 0: 
+key-14, request 2: 0 1 345125
+key-14, request 3: 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 38 0 1 0 0 1
+minute 14: 2
+minute 15: 1
+the plan: 0 0 0 1
+the start: 1 0 1 0 0 1 0 1 0 1 0 1 0 1 0 0 1 0 0 3 17 18

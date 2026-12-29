@@ -129,13 +129,13 @@ Only the maintainer deploys, or approves it for one session. The commands read `
   for at in $(seq 0 39); do mise run setup:sender -- FILE "measure-$at"; done
   ```
 
-  An alert is accepted only if someone in the plan is connected, and that person would get every message. So deploy a test Worker of its own for this, with `TELEGRAM_URL` set to an address where nobody answers.
+  An alert is accepted only if someone in the plan is connected, and that person would get every message. So deploy a test Worker of its own for this, with `TELEGRAM_URL` set to an address where nobody answers, or to a small Worker that takes every message. A Worker reaches another one of the same account only with the compatibility flag `global_fetch_strictly_public`.
 
   Deploy with the file, then run `mise run measure -- RESULT --secrets-file FILE` with `ALERT_URL` set, and a token that can read Account Analytics. It takes about two and a half hours.
 
   To send from CI instead, save the Worker's address as the Actions secret `MEASURE_URL`, and only the lines that start with `measure-` as `MEASURE_SENDERS`. Start the workflow "Measure", and download its file `sent` when it ends. Then run the same command with that file as `RESULT`: it only makes the report. CI never gets the Cloudflare token.
 
-  Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The result of the first run is in [what 1,000 alerts cost](../engine.md#what-1000-alerts-cost).
+  Afterwards, delete both Actions secrets, remove the lines that start with `measure-` and deploy again. The results are in [what 1,000 alerts cost](../engine.md#what-1000-alerts-cost).
 - **Measure CPU time:** copy `wrangler.json`, set `invocation_logs` to `true` in the copy, and add `--config COPY`. Cloudflare then records callers' addresses, so send only made-up alerts, and deploy without the copy afterwards (SKL-8).
 
 **Done when** a made-up alert is sent, and its history says `taken`.

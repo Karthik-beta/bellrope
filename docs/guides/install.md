@@ -128,7 +128,7 @@ Remove-Item Env:CLOUDFLARE_API_TOKEN
 
 If the account has no `workers.dev` subdomain yet, the command asks for one. Give the agent the address that it prints, which ends in `.workers.dev`.
 
-**Check (the agent):** this prints `401`, because the request has no secret. It means that the Worker runs and can read its senders. A new address can take some minutes.
+**Check (the agent):** this prints `401`, because the request has no secret. It means that the Worker runs and can read its senders. A new address can take some minutes. So can the first check for late alerts, which then runs each minute. Until then, an alert whose timer is lost waits longer.
 
 ```sh
 curl --silent --output /dev/null --write-out '%{http_code}\n' URL/pager/check

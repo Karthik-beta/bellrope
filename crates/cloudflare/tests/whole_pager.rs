@@ -522,7 +522,9 @@ impl Story {
             "it never ended".into()
         })?;
         // It is tried for an hour, which is longer than the trouble lasts, unless the clock jumps.
-        if status == "unanswered" && (self.calm_rounds.contains(round) || !run.jumped) {
+        // Nothing is left to wake a round whose alarm is lost, if its sender never heard that the list has it (KEEP-2).
+        let forgotten = !run.accepted(key, *round) && run.cloud.object(key).alarm_lost.get();
+        if status == "unanswered" && !forgotten && (self.calm_rounds.contains(round) || !run.jumped) {
             let has = |chat: i64| self.last_messages.get(&chat).is_some_and(|told| told.1 == *round);
             let everyone = |file: &PlanFile| (0..steps(file)).filter_map(|step| chat(file, step)).all(has);
             that(
@@ -619,15 +621,17 @@ impl Run {
                     .iter()
                     .filter(|message| message.key == key)
                     .count();
+                let accepted = self.accepted(&key, state.1);
                 let most_ms = match state.0.as_str() {
-                    _ if !self.accepted(&key, state.1) => None,
+                    _ if !accepted => None,
                     "open" => Some(longest_ms),
                     "acknowledged" => return_ms,
                     _ => None,
                 };
                 let now = (sent, state);
                 let entry = last.entry(key.clone()).or_insert_with(|| (now.clone(), self.calm_ms));
-                if entry.0 != now {
+                // A request can take until after the faults. Nothing is promised before its sender has the answer.
+                if entry.0 != now || !accepted {
                     *entry = (now, now_ms);
                 }
                 if let Some(most_ms) = most_ms {
@@ -647,8 +651,10 @@ impl Run {
                 // The last message to everyone is tried again for a while. Meanwhile an alert can come back, and end just
                 // now, with its last message still on the way.
                 cloud.run_until(cloud.now_ms.get() + 15 * MINUTE);
+                let left = cloud.messages.borrow().len();
                 let now = look(cloud, keys);
-                waits = now != states;
+                // An alert can also come back right after it was read.
+                waits = now != states || cloud.messages.borrow().len() > left;
             }
         }
         Ok(())

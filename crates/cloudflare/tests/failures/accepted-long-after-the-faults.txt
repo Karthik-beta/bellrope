@@ -1,0 +1,13 @@
+# Found by seed 13000215050. The sender heard "accepted" only 98 s before that, so the rule counted from too early.
+# key-13: nothing happened for 211 s, and it is still open
+key-13: 14061 3
+key-13, request 0: 0 1 186163
+key-13, request 1: 0 1 267021
+key-13, request 2: 1 2 70978 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 1
+key-13, request 3: 1 0 0 1 88552 1 47160
+key-6: 208498 4
+key-6, request 2: 0 2 189712
+key-6, request 3: 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 11
+the check: 53834 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 35641 0 0 0 0 0 0 0 0 0 0 0 0 0 0 29 0 1 882 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 31 8 0 8 0 34 12
+the plan: 2 0 0 2 0 0 0 1 1
+the start: 0 445 0 0 1 0 0 1 0 1 0 0 0 0 0 3 16 7
