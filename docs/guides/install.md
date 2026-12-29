@@ -21,7 +21,7 @@ Four values are used below. The agent asks for the last two and fills them in:
 
 ## What you need
 
-- A Cloudflare account. The free plan is enough for [about 3,000 alerts a day](../engine.md#what-1000-alerts-cost) with a short plan.
+- A Cloudflare account. The free plan is enough for [about 3,000 alerts a day](../engine.md#what-1000-alerts-cost) with a short plan. If you depend on Bellrope, take the [paid plan](https://developers.cloudflare.com/workers/platform/pricing/), from $5 a month. On the free plan, anyone who sends the Worker or the bot very many requests can use up the daily limit, and then alerts stop until midnight UTC ([why](../decisions/0006-a-flood-of-requests.md)).
 - Telegram on the phone of each person who is contacted.
 - [Git](https://git-scm.com/downloads) and [mise](https://mise.jdx.dev/getting-started.html), which installs every other tool.
 

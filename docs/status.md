@@ -10,14 +10,14 @@
 
 A pull request that changes who is contacted or how an alert ends [fails unless it says so](guides/recipes.md#change-behaviour-on-purpose) (SIM-7). This compares simulated histories, and proves nothing.
 
-**Next:** follow [the install guide](guides/install.md) in an empty account (milestone 16), and test with two people (milestone 15). Both wait for the maintainer, as listed below. [The demo](guides/demo.md) is built.
+**Next:** test with two people (milestone 15), which waits for the maintainer. Then the maintainer decides whether Phase 1 closes. [The demo](guides/demo.md) is built.
 
 ## Waiting for the maintainer
 
 | What | Why it waits |
 | --- | --- |
 | A second person with a phone, for ten minutes | Milestone 15 needs two people who answer the same alert |
-| An empty Cloudflare account | Milestone 16 tests the install guide in it (KEEP-6) |
+| An empty Cloudflare account | The install test (KEEP-6) needs it. It was [moved to later](#moved-to-later) |
 | Registering for the badge (BDG-1) and with Codecov (BDG-4) | The maintainer signs up personally. The answers are in [best-practices.md](best-practices.md) |
 | Where Kiri keeps its storage (TOOL-3) | It lies on the C: drive now |
 
@@ -50,7 +50,7 @@ Still open:
 Accepted by Karthik on 28 December 2026. Nothing is built for them now.
 
 - SEND-3 and ENG-8: the history doesn't hold every try. ENG-8 now says what it does hold.
-- SEND-6 and FAIL-10: a flood of requests can use up the free plan, and then alerts stop until midnight UTC. [ADR-0006](decisions/0006-a-flood-of-requests.md) lists what could be done.
+- SEND-6 and FAIL-10: a flood of requests can use up the free plan, and then alerts stop until midnight UTC. The install guide advises the paid plan, as [ADR-0006](decisions/0006-a-flood-of-requests.md) decides.
 - FAIL-12: all alerts need the one list of people, so a damaged list affects all of them.
 - ENG-5 and KEEP-8: during an outage, a message can occasionally arrive twice.
 - KEEP-2: an open alert can be forgotten if the clock goes back and its alarm is lost too.
@@ -59,6 +59,10 @@ Accepted by Karthik on 28 December 2026. Nothing is built for them now.
 - PLAN-5 and FAIL-4: an alert that wasn't accepted can stop halfway, without its last message, if the list of open alerts never heard of it and its alarm is lost too. Accepted on 29 December 2026.
 - SIM-4: the simulator allows more time than the requirement says, because an open alert may be waiting for a person.
 - KEEP-9 and ENG-11: going back to an older version is checked with saved examples, not by running that version.
+
+## Moved to later
+
+- KEEP-6: nobody has installed Bellrope from the documents alone, in an empty account. Karthik moved this test to later on 29 December 2026, so it doesn't stop Phase 1 from closing. It must pass before anyone else is told to install Bellrope.
 
 ## Accepted exceptions
 

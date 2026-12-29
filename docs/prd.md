@@ -704,10 +704,10 @@ Work left over from Phase 0 goes on beside this and blocks nothing: the badge an
 ### Exit criteria for Phase 1
 
 - [ ] All 34 requirements of the first version pass their check, or have an exception approved by Karthik
-- [ ] ENG-1 to ENG-11 are each shown by a proof, the model or a test, and `PROOFS.md` says which
+- [x] ENG-1 to ENG-11 are each shown by a proof, the model or a test, and `PROOFS.md` says which
 - [x] 1,000 made-up alerts on Cloudflare all end as acknowledged, resolved or unanswered, and none is missing
 - [ ] A real alert was sent by an agent, delivered by Telegram, answered on a phone, and came to rest
-- [ ] A fresh agent installed Bellrope and sent an alert from the documents alone
+- [ ] A fresh agent installed Bellrope and sent an alert from the documents alone. Exception: [moved to later](status.md#moved-to-later), and needed before anyone else is told to install it
 - [x] The Phase 0 example is gone, and every gate still rejects its broken example
 - [x] The threat model and the list of failures have no open question about a real alert
 
@@ -757,3 +757,4 @@ Ideas parked for later: a second, independent proof in Lean, a standby outside C
 | 0.29 | 28 December 2026 | An optional heartbeat added, off by default, so that a service outside Bellrope can notice when it stops (KEEP-7). The sender still checks until someone answers, as decided in 0.27 | Decided by Karthik |
 | 0.30 | 28 December 2026 | Milestone 18 added before the exit check: the whole pager keeps its promises when events overlap, arrive in the wrong order or fail together (SIM-1 to SIM-7, KEEP-8, KEEP-9, TEL-7) | Approved by Karthik |
 | 0.31 | 28 December 2026 | The limits of the first version that stay are [accepted and listed](status.md#accepted-limits-of-phase-1). ENG-8 and SEND-3 now say what the history holds | Approved by Karthik |
+| 0.32 | 29 December 2026 | The install test (KEEP-6) moved to later, but needed before anyone else is told to install Bellrope. ADR-0006 accepted: no limiter, and the install guide advises the paid plan | Decided by Karthik |
