@@ -649,8 +649,10 @@ impl Run {
                 // The last message to everyone is tried again for a while. Meanwhile an alert can come back, and end just
                 // now, with its last message still on the way.
                 cloud.run_until(cloud.now_ms.get() + 15 * MINUTE);
+                let left = cloud.messages.borrow().len();
                 let now = look(cloud, keys);
-                waits = now != states;
+                // An alert can also come back right after it was read.
+                waits = now != states || cloud.messages.borrow().len() > left;
             }
         }
         Ok(())
