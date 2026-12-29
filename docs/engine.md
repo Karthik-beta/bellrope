@@ -128,22 +128,26 @@ An object for each alert can't list the others. A list of open alerts is needed 
 
 ## What 1,000 alerts cost
 
-Measured on Cloudflare on 27 December 2026, with [alerts sent from CI](https://github.com/Karthik-beta/bellrope/actions/runs/52134283452). The plan had three steps, and nobody in it was connected, so every step was refused at once. Half of the alerts were resolved straight away. The others ran out, and their last message was tried for an hour.
-
-The 33 stored rows for each alert and the about 3,000 alerts a day were measured on 27 December 2026, before refused messages were tried again and before other later changes. They weren't measured again.
+Measured on Cloudflare on 29 December 2026, on the code of [#111](https://github.com/Karthik-beta/bellrope/pull/111), with [alerts sent from CI](https://github.com/Karthik-beta/bellrope/actions/runs/52444604948). The plan had three steps of one minute, each with another made-up person. A pretend Telegram, which was a Worker too, took every message. Half of the alerts were resolved straight away. The others ran out, and then everyone got the last message.
 
 | | Result | Free plan |
 | --- | --- | --- |
 | Alerts that ended as they should | 1,000 of 1,000 | |
 | Requests that failed or were refused | 0 of 2,500 | |
-| CPU time of the Worker, median | 1.1 ms | 10 ms |
-| CPU time of the Worker, 99 of 100 | 5.3 ms | 10 ms |
-| CPU time of the Worker, slowest | 9.9 ms | 10 ms |
-| CPU time of the objects, average | 2.1 ms | |
-| Stored rows written for each alert | 33 | 100,000 a day, so about 3,000 such alerts |
-| Requests to objects for each alert | 32 | 100,000 a day, so about 3,100 such alerts |
+| CPU time of the Worker, median | 1.2 ms | 10 ms |
+| CPU time of the Worker, 99 of 100 | 4.3 ms | 10 ms |
+| CPU time of the Worker, slowest | 14.2 ms | 10 ms |
+| CPU time of the objects, average | 2.4 ms | |
+| Stored rows written for each alert | 29.5 | 100,000 a day, so about 3,400 such alerts |
+| Requests to objects for each alert | 19 | 100,000 a day, so about 5,400 such alerts |
 
-So KEEP-5 is met. Three things aren't shown: Cloudflare gives no percentiles for the objects, no message was delivered, and alerts with more steps cost more.
+So KEEP-5 is met. Cloudflare took samples of the requests, so its numbers are estimates.
+
+A first try with 50 alerts, minutes after the copy was deployed, had 13.6 ms for 99 of 100. That was only about 400 requests, so a few slow ones decide it. No request failed.
+
+The [first run](https://github.com/Karthik-beta/bellrope/actions/runs/52134283452) was on 27 December 2026. Nobody was connected, so every message was refused, and the last one was tried for an hour. It wrote 33 rows for each alert, and 99 of 100 requests took at most 5.3 ms. An outage of Telegram that long hasn't been measured since refused messages are tried again.
+
+Three things aren't shown: Cloudflare gives no percentiles for the objects, no delivery time was measured, and alerts with more steps cost more.
 
 ## Not in the first version
 

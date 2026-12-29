@@ -6,7 +6,7 @@
 
 ## Context
 
-The [plan](../prd.md) wants evidence that anyone can rerun. [`PROOFS.md`](../../PROOFS.md) says what is proven, modelled, tested and assumed. It doesn't show the last run's numbers. CI's report lists failures only, and the counts stay in job logs. **No delivery time has been measured:** nobody in the [1,000 alert run](../engine.md#what-1000-alerts-cost) was connected. A page can't show one until something measures it.
+The [plan](../prd.md) wants evidence that anyone can rerun. [`PROOFS.md`](../../PROOFS.md) says what is proven, modelled, tested and assumed. It doesn't show the last run's numbers. CI's report lists failures only, and the counts stay in job logs. **No delivery time has been measured:** the [1,000 alert run](../engine.md#what-1000-alerts-cost) used a pretend Telegram. A page can't show one until something measures it.
 
 ## Options
 
