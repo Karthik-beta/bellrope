@@ -1081,6 +1081,42 @@ fn a_damaged_alert_stores_little_and_goes_on_once_it_can_be_read() {
     assert_eq!(chats, [101, 102]);
 }
 
+/// A sender's count and the note of a sent message only help. If one can't be read, no alert may suffer (ENG-9).
+#[test]
+fn a_damaged_count_or_message_stops_no_alert() {
+    let cloud = Cloud::new(1);
+    connect(&cloud);
+    cloud.plan.replace("step alex 10s\nstep sam 10m\n".into());
+    ask(&cloud, "website", "key-0", Some("The disk is full".into()));
+    cloud.run_until(cloud.now_ms.get() + 30_000);
+    let damage = |object: &str, prefix: &str| {
+        let object = cloud.object(object);
+        let mut storage = object.storage.borrow_mut();
+        let (_, value) = storage.iter_mut().find(|(name, _)| name.starts_with(prefix)).unwrap();
+        *value = Value::Unreadable;
+    };
+    damage("the count of website", "full_ms");
+    damage("key-0", "message:");
+    ask(&cloud, "website", "key-1", Some("The door is open".into()));
+    cloud.run_until(cloud.now_ms.get() + 5_000);
+    ask(&cloud, "website", "key-0", None);
+    cloud.run_until(cloud.now_ms.get() + 5_000);
+    let says: Vec<_> = cloud
+        .messages
+        .borrow()
+        .iter()
+        .map(|message| (message.chat, message.now_says.clone()))
+        .collect();
+    cloud.close();
+    // Nobody can find Alex's message any more, so only Sam's says that the alert is over.
+    let expected = [
+        (101, "The disk is full\n\nAlert key-0"),
+        (102, "The disk is full\n\nAlert key-0: resolved by the sender"),
+        (101, "The door is open\n\nAlert key-1"),
+    ];
+    assert_eq!(says, expected.map(|(chat, text)| (chat, text.to_owned())));
+}
+
 /// Shows what happens with one seed, from `BELLROPE_SEED`.
 #[test]
 fn one_seed_gives_one_result() {

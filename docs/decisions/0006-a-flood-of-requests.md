@@ -1,6 +1,6 @@
 # ADR-0006: A flood of requests on the free plan
 
-**Status:** Proposed
+**Status:** Accepted on 29 December 2026
 **Date:** 28 December 2026
 **Governs:** `/telegram` and `/pager/` in `crates/cloudflare/`, `docs/guides/install.md`
 
@@ -28,7 +28,7 @@ For option 3, a custom rule could block `/telegram` from outside [Telegram's add
 
 ## Decision
 
-Proposed, not decided: options 1 and 5. Say in the install guide what a flood does, and that whoever depends on Bellrope takes the paid plan. Build no limiter. Offer option 3 later, to people who have a domain and see such traffic.
+Options 1 and 5. Say in the install guide what a flood does, and that whoever depends on Bellrope takes the paid plan. Build no limiter. Offer option 3 later, to people who have a domain and see such traffic.
 
 ## Reason
 
