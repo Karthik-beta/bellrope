@@ -35,12 +35,27 @@ On 28 December 2026, every requirement and promise was compared with its test, p
 | An earlier message could take over the text of a new alert with the same key | [#106](https://github.com/Karthik-beta/bellrope/pull/106) |
 | With a damaged list of people, alerts were accepted although nobody could be contacted, and the owner couldn't repair it | [#109](https://github.com/Karthik-beta/bellrope/pull/109) |
 | People who are only in a new plan got no message if an alert started again during a run, an open alert could leave the list of open alerts when its entry was damaged, and an alert could be accepted before the list knew its round | [#110](https://github.com/Karthik-beta/bellrope/pull/110) |
+| A damaged alert was tried again every 30 seconds for ever, and stored a row each time | [#111](https://github.com/Karthik-beta/bellrope/pull/111) |
 
 Still open:
 
 - **A full store and a used-up free plan (KEEP-8) are only tested with a store that is told to refuse.** What Cloudflare does then is [taken from its documentation](failures.md#when-storage-is-full-or-a-daily-limit-runs-out).
 - **The heartbeat (KEEP-7) has only been tested with a pretend service.** It is optional, and the sender still has to check until someone answers. [The list of failures](failures.md) says what stays unseen.
 - **Partly shown:** ENG-11 has fixed examples of every saved value but the alert's key and text, which are plain strings that the runtime tests write and read. After going back to a version from before the list of open alerts had versions, the list reads a newer entry as late, so its alert is woken early.
+
+## Accepted limits of Phase 1
+
+Accepted by Karthik on 28 December 2026. Nothing is built for them now.
+
+- SEND-3 and ENG-8: the history doesn't hold every try. ENG-8 now says what it does hold.
+- SEND-6 and FAIL-10: a flood of requests can use up the free plan, and then alerts stop until midnight UTC. [ADR-0006](decisions/0006-a-flood-of-requests.md) lists what could be done.
+- FAIL-12: all alerts need the one list of people, so a damaged list affects all of them.
+- ENG-5 and KEEP-8: during an outage, a message can occasionally arrive twice.
+- KEEP-2: an open alert can be forgotten if the clock goes back and its alarm is lost too.
+- FAIL-11: a late request to resolve can end a newer round of the same key.
+- KEEP-4: an alert that ended, or whose sender never got an answer, can stay stored for longer than 30 days if Cloudflare gives up on its alarm.
+- SIM-4: the simulator allows more time than the requirement says, because an open alert may be waiting for a person.
+- KEEP-9 and ENG-11: going back to an older version is checked with saved examples, not by running that version.
 
 ## Accepted exceptions
 

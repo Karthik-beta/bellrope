@@ -10,7 +10,7 @@ One person installs Bellrope in their own Cloudflare account, connects a Telegra
 | --- | --- | --- |
 | SEND-1 | One request with a key and a short text starts an alert. The answer "accepted" comes only after it is saved and its timer is set | Stops at every point between the request and the answer |
 | SEND-2 | A second request with the key of an open alert returns that alert and contacts nobody new | A test that sends the same key 100 times at once |
-| SEND-3 | The sender can resolve an alert and read its state, with every attempt and answer | A test through the real endpoints |
+| SEND-3 | The sender can resolve an alert and read its state, with the history that ENG-8 describes | A test through the real endpoints |
 | SEND-4 | Each sender has its own secret, which can be replaced without stopping the others | A test with two senders, where one secret is replaced |
 | SEND-5 | A wrong secret, a missing field or a text that is too long is refused with a reason, and saves nothing | One test for each |
 | SEND-6 | One sender can't use up the free plan alone: requests above a set limit are refused, and the refusal says when to try again | A test that goes over the limit |
