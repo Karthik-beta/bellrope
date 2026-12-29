@@ -522,7 +522,9 @@ impl Story {
             "it never ended".into()
         })?;
         // It is tried for an hour, which is longer than the trouble lasts, unless the clock jumps.
-        if status == "unanswered" && (self.calm_rounds.contains(round) || !run.jumped) {
+        // Nothing is left to wake a round whose alarm is lost, if its sender never heard that the list has it (KEEP-2).
+        let forgotten = !run.accepted(key, *round) && run.cloud.object(key).alarm_lost.get();
+        if status == "unanswered" && !forgotten && (self.calm_rounds.contains(round) || !run.jumped) {
             let has = |chat: i64| self.last_messages.get(&chat).is_some_and(|told| told.1 == *round);
             let everyone = |file: &PlanFile| (0..steps(file)).filter_map(|step| chat(file, step)).all(has);
             that(
