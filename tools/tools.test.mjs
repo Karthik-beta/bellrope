@@ -18,7 +18,7 @@ import { finding } from "./finish.mjs";
 import { shares } from "./gates.mjs";
 import { testFiles } from "./journey.mjs";
 import { refusal } from "./guard.mjs";
-import { closingProblems, issueProblems, planProblems } from "./issues.mjs";
+import { closingProblems, commentBodies, issueProblems, planProblems } from "./issues.mjs";
 import { formal, git, lines, part, read, root } from "./lib.mjs";
 import {
   alertProblems,
@@ -515,6 +515,29 @@ test("issues and plans need every section and label", () => {
   assert.equal(closingProblems(closed, ["# Implementation plan"]).length, 1);
   assert.equal(closingProblems(closed, ["# Implementation plan", "## Resolution"]).length, 0);
   assert.equal(closingProblems({ state: "open" }, []).length, 0);
+});
+
+test("every comment is read, across pages", async () => {
+  const pages = [
+    Array.from({ length: 100 }, (_, i) => ({ body: "first " + i })),
+    [{ body: "second 0" }, { body: "second 1" }],
+  ];
+  const seen = [];
+  const fetchPage = async (url) => {
+    seen.push(url);
+    return { ok: true, status: 200, json: async () => pages[seen.length - 1] };
+  };
+  const bodies = await commentBodies("https://example.test/comments", "token", fetchPage);
+  assert.equal(bodies.length, 102);
+  assert.equal(bodies.at(-1), "second 1");
+  assert.deepEqual(seen, [
+    "https://example.test/comments?per_page=100&page=1",
+    "https://example.test/comments?per_page=100&page=2",
+  ]);
+  await assert.rejects(
+    commentBodies("https://example.test/comments", "token", async () => ({ ok: false, status: 403 })),
+    /GitHub answered 403/,
+  );
 });
 
 test("the core reaches nothing outside itself", () => {
