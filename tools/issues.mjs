@@ -78,16 +78,31 @@ export function closingProblems(issue, comments) {
     .map((name) => `Closed without a comment headed: ${name}`);
 }
 
+/**
+ * Every comment body on an issue, following pages of 100 until a short page comes back.
+ * @param {string} url the issue's comments_url
+ * @param {string | undefined} token
+ * @param {typeof fetch} [fetchPage]
+ * @returns {Promise<string[]>}
+ */
+export async function commentBodies(url, token, fetchPage = fetch) {
+  const bodies = [];
+  for (let page = 1; ; page += 1) {
+    const reply = await fetchPage(`${url}?per_page=100&page=${page}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!reply.ok) throw new Error(`GitHub answered ${reply.status} when asked for the comments`);
+    const batch = /** @type {{ body: string }[]} */ (await reply.json());
+    bodies.push(...batch.map((comment) => comment.body));
+    if (batch.length < 100) return bodies;
+  }
+}
+
 if (isMain(import.meta.url)) {
   const { issue } = /** @type {{ issue: Issue }} */ (
     JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"))
   );
-  // shortcut: reads the first 100 comments, add paging when an issue passes that
-  const reply = await fetch(`${issue.comments_url}?per_page=100`, {
-    headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}` },
-  });
-  if (!reply.ok) throw new Error(`GitHub answered ${reply.status} when asked for the comments`);
-  const comments = /** @type {{ body: string }[]} */ (await reply.json()).map((comment) => comment.body);
+  const comments = await commentBodies(issue.comments_url, process.env.GITHUB_TOKEN);
   report([
     ...issueProblems(
       issue.body,
